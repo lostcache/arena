@@ -100,7 +100,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_vec_new() {
+    fn vec_new() {
         let mut a = Arena::new(64);
         let v: Vec<u32> = Vec::new(&mut a);
         assert_eq!(v.len, 0);
@@ -109,7 +109,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_with_capacity_zero() {
+    fn vec_with_capacity_zero() {
         let mut a = Arena::new(64);
         let v: Vec<u64> = Vec::with_capacity(&mut a, 0).unwrap();
         assert_eq!(v.len, 0);
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_with_capacity() {
+    fn vec_with_capacity() {
         let mut a = Arena::new(64);
         let v: Vec<u64> = Vec::with_capacity(&mut a, 4).unwrap();
         assert_eq!(v.len, 0);
@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_with_capacity_alignment() {
+    fn vec_with_capacity_alignment() {
         let mut a = Arena::new(64);
         a.alloc(1u8).unwrap();
 
@@ -139,21 +139,21 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_with_capacity_oom() {
+    fn vec_with_capacity_oom() {
         let mut a = Arena::new(16);
         let res: Result<Vec<u64>, ArenaErr> = Vec::with_capacity(&mut a, 4);
         assert!(matches!(res, Err(ArenaErr::Oom)));
     }
 
     #[test]
-    fn test_vec_with_capacity_layout_overflow() {
+    fn vec_with_capacity_layout_overflow() {
         let mut a = Arena::new(64);
         let res: Result<Vec<u64>, ArenaErr> = Vec::with_capacity(&mut a, usize::MAX);
         assert!(matches!(res, Err(ArenaErr::Alloc)));
     }
 
     #[test]
-    fn test_vec_get() {
+    fn vec_get() {
         let mut a = Arena::new(64);
         let mut a: Vec<i32> = Vec::new(&mut a);
         assert_eq!(a.get(2), Err(ArenaVecErr::OutOfIndex));
@@ -164,7 +164,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_empty_realloc() {
+    fn vec_empty_realloc() {
         let mut a = Arena::new(64);
         let mut v: Vec<i32> = Vec::new(&mut a);
 
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_full_realloc() {
+    fn vec_full_realloc() {
         let mut a = Arena::new(64);
         let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
 
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_push_empty() {
+    fn vec_push_empty() {
         let mut a = Arena::new(64);
         let mut v: Vec<i32> = Vec::new(&mut a);
 
@@ -193,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn test_vec_push_full() {
+    fn vec_push_full() {
         let mut a = Arena::new(64);
         let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
 

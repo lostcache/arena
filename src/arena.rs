@@ -65,14 +65,14 @@ mod tests {
     use std::alloc::Layout;
 
     #[test]
-    fn test_arena_new() {
+    fn arena_new() {
         let a = Arena::new(10);
         assert_eq!(a.cap(), 10);
         assert_eq!(a.len(), 0);
     }
 
     #[test]
-    fn test_arena_alloc_and_mutate() {
+    fn arena_alloc_and_mutate() {
         let mut a = Arena::new(64);
         let x = a.alloc(42u32).unwrap();
         assert_eq!(*x, 42);
@@ -94,7 +94,7 @@ mod tests {
     }
 
     #[test]
-    fn test_arena_alloc_alignment() {
+    fn arena_alloc_alignment() {
         #[repr(align(16))]
         #[derive(Debug, PartialEq)]
         struct Align16(u64);
@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn test_arena_alloc_oom() {
+    fn arena_alloc_oom() {
         let mut a = Arena::new(8);
         assert!(a.alloc(1u32).is_ok());
         let len_before = a.len();
@@ -124,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn test_arena_alloc_zst() {
+    fn arena_alloc_zst() {
         let mut a = Arena::new(0);
         let unit = a.alloc(()).unwrap();
         assert_eq!(*unit, ());
@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn test_arena_alloc_layout() {
+    fn arena_alloc_layout() {
         let mut a = Arena::new(64);
         let layout = Layout::array::<u64>(4).unwrap();
         let ptr = a.alloc_layout(layout).unwrap();
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn test_arena_reset() {
+    fn arena_reset() {
         let mut a = Arena::new(8);
         assert!(a.alloc([1u8; 8]).is_ok());
         assert_eq!(a.alloc(2u8), Err(ArenaErr::Oom));
