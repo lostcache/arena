@@ -3,6 +3,12 @@ use std::ptr::NonNull;
 
 use crate::arena::{Arena, ArenaErr};
 
+#[derive(Debug, PartialEq, Eq)]
+enum ArenaVecErr {
+    Realloc,
+    OutOfIndex,
+}
+
 struct Vec<'a, T> {
     buf: *mut T,
     len: usize,
@@ -34,6 +40,58 @@ impl<'a, T> Vec<'a, T> {
             cap,
             arena,
         })
+    }
+
+    fn realloc(&mut self) -> Result<(), ArenaVecErr> {
+        let new_cap = if self.cap == 0 {
+            4
+        } else {
+            ((self.cap as f64 * 1.6) as usize).max(self.cap + 1)
+        };
+
+        let layout = Layout::array::<T>(new_cap).map_err(|_| ArenaVecErr::Realloc)?;
+        let new_buf = self
+            .arena
+            .alloc_layout(layout)
+            .map_err(|_| ArenaVecErr::Realloc)?
+            .cast::<T>();
+
+        unsafe {
+            std::ptr::copy_nonoverlapping(self.buf, new_buf, self.len);
+        }
+
+        self.buf = new_buf;
+        self.cap = new_cap;
+
+        Ok(())
+    }
+
+    pub fn push(&mut self, item: T) -> Result<(), ArenaVecErr> {
+        if self.cap() == self.len() {
+            self.realloc()?;
+        }
+
+        unsafe {
+            self.buf.add(self.len).write(item);
+        }
+        self.len += 1;
+        Ok(())
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn cap(&self) -> usize {
+        self.cap
+    }
+
+    pub fn get(&self, idx: usize) -> Result<&T, ArenaVecErr> {
+        if idx >= self.len() {
+            return Err(ArenaVecErr::OutOfIndex);
+        }
+
+        unsafe { Ok(&*self.buf.add(idx)) }
     }
 }
 
@@ -92,5 +150,56 @@ mod tests {
         let mut a = Arena::new(64);
         let res: Result<Vec<u64>, ArenaErr> = Vec::with_capacity(&mut a, usize::MAX);
         assert!(matches!(res, Err(ArenaErr::Alloc)));
+    }
+
+    #[test]
+    fn test_vec_get() {
+        let mut a = Arena::new(64);
+        let mut a: Vec<i32> = Vec::new(&mut a);
+        assert_eq!(a.get(2), Err(ArenaVecErr::OutOfIndex));
+
+        let _ = a.push(1);
+        assert_eq!(a.get(0), Ok(&1));
+        assert_eq!(a.get(2), Err(ArenaVecErr::OutOfIndex));
+    }
+
+    #[test]
+    fn test_vec_empty_realloc() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+
+        let res = v.push(2);
+        assert_eq!(res, Ok(()));
+    }
+
+    #[test]
+    fn test_vec_full_realloc() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
+
+        let _ = v.push(2);
+        let _ = v.push(2);
+        let res = v.push(2);
+        assert_eq!(res, Ok(()));
+    }
+
+    #[test]
+    fn test_vec_push_empty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+
+        v.push(2).unwrap();
+        assert_eq!(v.get(0).unwrap(), &2);
+    }
+
+    #[test]
+    fn test_vec_push_full() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
+
+        v.push(2).unwrap();
+        v.push(2).unwrap();
+        v.push(2).unwrap();
+        assert_eq!(v.get(2).unwrap(), &2);
     }
 }
