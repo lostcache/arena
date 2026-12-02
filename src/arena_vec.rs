@@ -7,6 +7,7 @@ use crate::arena::{Arena, ArenaErr};
 enum ArenaVecErr {
     Realloc,
     OutOfIndex,
+    Empty,
 }
 
 struct Vec<'a, T> {
@@ -16,7 +17,10 @@ struct Vec<'a, T> {
     arena: &'a mut Arena,
 }
 
-impl<'a, T> Vec<'a, T> {
+impl<'a, T> Vec<'a, T>
+where
+    T: Copy,
+{
     fn new(arena: &'a mut Arena) -> Self {
         Self {
             buf: NonNull::dangling().as_ptr(),
@@ -92,6 +96,18 @@ impl<'a, T> Vec<'a, T> {
         }
 
         unsafe { Ok(&*self.buf.add(idx)) }
+    }
+
+    pub fn pop(&mut self) -> Result<T, ArenaVecErr> {
+        if self.len() == 0 {
+            return Err(ArenaVecErr::Empty);
+        }
+
+        unsafe {
+            let ptr = self.buf.add(self.len() - 1);
+            self.len = self.len() - 1;
+            Ok(*ptr as T)
+        }
     }
 }
 
@@ -201,5 +217,20 @@ mod tests {
         v.push(2).unwrap();
         v.push(2).unwrap();
         assert_eq!(v.get(2).unwrap(), &2);
+    }
+
+    #[test]
+    fn vec_pop_empty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+        assert_eq!(v.pop(), Err(ArenaVecErr::Empty));
+    }
+
+    #[test]
+    fn vec_pop_nonempty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+        v.push(1).unwrap();
+        assert_eq!(v.pop(), Ok(1));
     }
 }
