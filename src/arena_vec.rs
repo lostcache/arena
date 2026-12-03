@@ -1,5 +1,6 @@
 use std::alloc::Layout;
 use std::ptr::NonNull;
+use std::slice;
 
 use crate::arena::{Arena, ArenaErr};
 
@@ -108,6 +109,14 @@ where
             self.len = self.len() - 1;
             Ok(*ptr as T)
         }
+    }
+
+    pub fn as_slice(&self) -> &[T] {
+        unsafe { slice::from_raw_parts(self.buf, self.len) }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        unsafe { slice::from_raw_parts_mut(self.buf, self.len) }
     }
 }
 
@@ -232,5 +241,35 @@ mod tests {
         let mut v: Vec<i32> = Vec::new(&mut a);
         v.push(1).unwrap();
         assert_eq!(v.pop(), Ok(1));
+    }
+
+    #[test]
+    fn vec_slice_empty() {
+        let mut a = Arena::new(64);
+        let v: Vec<i32> = Vec::new(&mut a);
+        assert_eq!(v.as_slice(), []);
+    }
+
+    #[test]
+    fn vec_slice_mut_empty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+        assert_eq!(v.as_mut_slice(), []);
+    }
+
+    #[test]
+    fn vec_slice_nonempty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+        v.push(1).unwrap();
+        assert_eq!(v.as_slice(), [1]);
+    }
+
+    #[test]
+    fn vec_mut_slice_nonempty() {
+        let mut a = Arena::new(64);
+        let mut v: Vec<i32> = Vec::new(&mut a);
+        v.push(1).unwrap();
+        assert_eq!(v.as_mut_slice(), [1]);
     }
 }
