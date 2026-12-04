@@ -13,14 +13,14 @@ enum ArenaVecErr {
     Empty,
 }
 
-pub struct Vec<'a, T> {
+pub struct Avec<'a, T> {
     buf: *mut T,
     len: usize,
     cap: usize,
     arena: &'a mut Arena,
 }
 
-impl<'a, T> Vec<'a, T>
+impl<'a, T> Avec<'a, T>
 where
     T: Copy,
 {
@@ -41,7 +41,7 @@ where
         let layout = Layout::array::<T>(cap).map_err(|_| ArenaErr::Alloc)?;
         let buf = arena.alloc_layout(layout)? as *mut T;
 
-        Ok(Vec {
+        Ok(Avec {
             buf,
             len: 0,
             cap,
@@ -114,7 +114,7 @@ where
     }
 }
 
-impl<'a, T> Vec<'a, T> {
+impl<'a, T> Avec<'a, T> {
     pub fn as_slice(&self) -> &[T] {
         unsafe { slice::from_raw_parts(self.buf, self.len) }
     }
@@ -124,7 +124,7 @@ impl<'a, T> Vec<'a, T> {
     }
 }
 
-impl<'a, T, I: SliceIndex<[T]>> Index<I> for Vec<'a, T> {
+impl<'a, T, I: SliceIndex<[T]>> Index<I> for Avec<'a, T> {
     type Output = I::Output;
 
     fn index(&self, idx: I) -> &Self::Output {
@@ -132,13 +132,13 @@ impl<'a, T, I: SliceIndex<[T]>> Index<I> for Vec<'a, T> {
     }
 }
 
-impl<'a, T, I: SliceIndex<[T]>> IndexMut<I> for Vec<'a, T> {
+impl<'a, T, I: SliceIndex<[T]>> IndexMut<I> for Avec<'a, T> {
     fn index_mut(&mut self, idx: I) -> &mut Self::Output {
         IndexMut::index_mut(self.as_mut_slice(), idx)
     }
 }
 
-impl<'a, T> Deref for Vec<'a, T> {
+impl<'a, T> Deref for Avec<'a, T> {
     type Target = [T];
 
     fn deref(&self) -> &[T] {
@@ -146,13 +146,13 @@ impl<'a, T> Deref for Vec<'a, T> {
     }
 }
 
-impl<'a, T> DerefMut for Vec<'a, T> {
+impl<'a, T> DerefMut for Avec<'a, T> {
     fn deref_mut(&mut self) -> &mut [T] {
         self.as_mut_slice()
     }
 }
 
-impl<'a, 'b, T> IntoIterator for &'b Vec<'a, T> {
+impl<'a, 'b, T> IntoIterator for &'b Avec<'a, T> {
     type Item = &'b T;
     type IntoIter = slice::Iter<'b, T>;
 
@@ -161,7 +161,7 @@ impl<'a, 'b, T> IntoIterator for &'b Vec<'a, T> {
     }
 }
 
-impl<'a, 'b, T> IntoIterator for &'b mut Vec<'a, T> {
+impl<'a, 'b, T> IntoIterator for &'b mut Avec<'a, T> {
     type Item = &'b mut T;
     type IntoIter = slice::IterMut<'b, T>;
 
@@ -170,7 +170,7 @@ impl<'a, 'b, T> IntoIterator for &'b mut Vec<'a, T> {
     }
 }
 
-impl<'a, T: Copy + 'a> IntoIterator for Vec<'a, T> {
+impl<'a, T: Copy + 'a> IntoIterator for Avec<'a, T> {
     type Item = T;
     type IntoIter = std::iter::Copied<slice::Iter<'a, T>>;
 
@@ -188,7 +188,7 @@ mod tests {
     #[test]
     fn vec_new() {
         let mut a = Arena::new(64);
-        let v: Vec<u32> = Vec::new(&mut a);
+        let v: Avec<u32> = Avec::new(&mut a);
         assert_eq!(v.len, 0);
         assert_eq!(v.cap, 0);
         assert_eq!(v.arena.len(), 0);
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn vec_with_capacity_zero() {
         let mut a = Arena::new(64);
-        let v: Vec<u64> = Vec::with_capacity(&mut a, 0).unwrap();
+        let v: Avec<u64> = Avec::with_capacity(&mut a, 0).unwrap();
         assert_eq!(v.len, 0);
         assert_eq!(v.cap, 0);
         assert_eq!(v.arena.len(), 0);
@@ -206,7 +206,7 @@ mod tests {
     #[test]
     fn vec_with_capacity() {
         let mut a = Arena::new(64);
-        let v: Vec<u64> = Vec::with_capacity(&mut a, 4).unwrap();
+        let v: Avec<u64> = Avec::with_capacity(&mut a, 4).unwrap();
         assert_eq!(v.len, 0);
         assert_eq!(v.cap, 4);
         assert_eq!((v.buf as usize) % align_of::<u64>(), 0);
@@ -218,7 +218,7 @@ mod tests {
         let mut a = Arena::new(64);
         a.alloc(1u8).unwrap();
 
-        let v: Vec<u64> = Vec::with_capacity(&mut a, 2).unwrap();
+        let v: Avec<u64> = Avec::with_capacity(&mut a, 2).unwrap();
         assert_eq!(v.len, 0);
         assert_eq!(v.cap, 2);
         assert_eq!((v.buf as usize) % align_of::<u64>(), 0);
@@ -227,21 +227,21 @@ mod tests {
     #[test]
     fn vec_with_capacity_oom() {
         let mut a = Arena::new(16);
-        let res: Result<Vec<u64>, ArenaErr> = Vec::with_capacity(&mut a, 4);
+        let res: Result<Avec<u64>, ArenaErr> = Avec::with_capacity(&mut a, 4);
         assert!(matches!(res, Err(ArenaErr::Oom)));
     }
 
     #[test]
     fn vec_with_capacity_layout_overflow() {
         let mut a = Arena::new(64);
-        let res: Result<Vec<u64>, ArenaErr> = Vec::with_capacity(&mut a, usize::MAX);
+        let res: Result<Avec<u64>, ArenaErr> = Avec::with_capacity(&mut a, usize::MAX);
         assert!(matches!(res, Err(ArenaErr::Alloc)));
     }
 
     #[test]
     fn vec_get() {
         let mut a = Arena::new(64);
-        let mut a: Vec<i32> = Vec::new(&mut a);
+        let mut a: Avec<i32> = Avec::new(&mut a);
         assert_eq!(a.get(2), Err(ArenaVecErr::OutOfIndex));
 
         let _ = a.push(1);
@@ -252,7 +252,7 @@ mod tests {
     #[test]
     fn vec_empty_realloc() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
 
         let res = v.push(2);
         assert_eq!(res, Ok(()));
@@ -261,7 +261,7 @@ mod tests {
     #[test]
     fn vec_full_realloc() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
+        let mut v: Avec<i32> = Avec::with_capacity(&mut a, 2).unwrap();
 
         let _ = v.push(2);
         let _ = v.push(2);
@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn vec_push_empty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
 
         v.push(2).unwrap();
         assert_eq!(v.get(0).unwrap(), &2);
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn vec_push_full() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::with_capacity(&mut a, 2).unwrap();
+        let mut v: Avec<i32> = Avec::with_capacity(&mut a, 2).unwrap();
 
         v.push(2).unwrap();
         v.push(2).unwrap();
@@ -292,14 +292,14 @@ mod tests {
     #[test]
     fn vec_pop_empty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
         assert_eq!(v.pop(), Err(ArenaVecErr::Empty));
     }
 
     #[test]
     fn vec_pop_nonempty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
         v.push(1).unwrap();
         assert_eq!(v.pop(), Ok(1));
     }
@@ -307,21 +307,21 @@ mod tests {
     #[test]
     fn vec_slice_empty() {
         let mut a = Arena::new(64);
-        let v: Vec<i32> = Vec::new(&mut a);
+        let v: Avec<i32> = Avec::new(&mut a);
         assert_eq!(v.as_slice(), []);
     }
 
     #[test]
     fn vec_slice_mut_empty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
         assert_eq!(v.as_mut_slice(), []);
     }
 
     #[test]
     fn vec_slice_nonempty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
         v.push(1).unwrap();
         assert_eq!(v.as_slice(), [1]);
     }
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn vec_mut_slice_nonempty() {
         let mut a = Arena::new(64);
-        let mut v: Vec<i32> = Vec::new(&mut a);
+        let mut v: Avec<i32> = Avec::new(&mut a);
         v.push(1).unwrap();
         assert_eq!(v.as_mut_slice(), [1]);
     }
