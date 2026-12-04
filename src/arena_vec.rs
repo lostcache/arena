@@ -1,6 +1,8 @@
 use std::alloc::Layout;
+use std::ops::{Deref, DerefMut, Index, IndexMut};
 use std::ptr::NonNull;
 use std::slice;
+use std::slice::SliceIndex;
 
 use crate::arena::{Arena, ArenaErr};
 
@@ -110,13 +112,72 @@ where
             Ok(*ptr as T)
         }
     }
+}
 
+impl<'a, T> Vec<'a, T> {
     pub fn as_slice(&self) -> &[T] {
         unsafe { slice::from_raw_parts(self.buf, self.len) }
     }
 
     pub fn as_mut_slice(&mut self) -> &mut [T] {
         unsafe { slice::from_raw_parts_mut(self.buf, self.len) }
+    }
+}
+
+impl<'a, T, I: SliceIndex<[T]>> Index<I> for Vec<'a, T> {
+    type Output = I::Output;
+
+    fn index(&self, idx: I) -> &Self::Output {
+        Index::index(self.as_slice(), idx)
+    }
+}
+
+impl<'a, T, I: SliceIndex<[T]>> IndexMut<I> for Vec<'a, T> {
+    fn index_mut(&mut self, idx: I) -> &mut Self::Output {
+        IndexMut::index_mut(self.as_mut_slice(), idx)
+    }
+}
+
+impl<'a, T> Deref for Vec<'a, T> {
+    type Target = [T];
+
+    fn deref(&self) -> &[T] {
+        self.as_slice()
+    }
+}
+
+impl<'a, T> DerefMut for Vec<'a, T> {
+    fn deref_mut(&mut self) -> &mut [T] {
+        self.as_mut_slice()
+    }
+}
+
+impl<'a, 'b, T> IntoIterator for &'b Vec<'a, T> {
+    type Item = &'b T;
+    type IntoIter = slice::Iter<'b, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_slice().iter()
+    }
+}
+
+impl<'a, 'b, T> IntoIterator for &'b mut Vec<'a, T> {
+    type Item = &'b mut T;
+    type IntoIter = slice::IterMut<'b, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.as_mut_slice().iter_mut()
+    }
+}
+
+impl<'a, T: Copy + 'a> IntoIterator for Vec<'a, T> {
+    type Item = T;
+    type IntoIter = std::iter::Copied<slice::Iter<'a, T>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        unsafe { slice::from_raw_parts(self.buf, self.len) }
+            .iter()
+            .copied()
     }
 }
 
