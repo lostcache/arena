@@ -13,7 +13,7 @@ enum ArenaVecErr {
     Empty,
 }
 
-struct Vec<'a, T> {
+pub struct Vec<'a, T> {
     buf: *mut T,
     len: usize,
     cap: usize,
@@ -24,7 +24,7 @@ impl<'a, T> Vec<'a, T>
 where
     T: Copy,
 {
-    fn new(arena: &'a mut Arena) -> Self {
+    pub fn new(arena: &'a mut Arena) -> Self {
         Self {
             buf: NonNull::dangling().as_ptr(),
             len: 0,
@@ -33,7 +33,7 @@ where
         }
     }
 
-    fn with_capacity(arena: &'a mut Arena, cap: usize) -> Result<Self, ArenaErr> {
+    pub fn with_capacity(arena: &'a mut Arena, cap: usize) -> Result<Self, ArenaErr> {
         if cap == 0 {
             return Ok(Self::new(arena));
         }
