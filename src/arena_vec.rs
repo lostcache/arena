@@ -101,8 +101,12 @@ where
         unsafe { Ok(&*self.buf.add(idx)) }
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn pop(&mut self) -> Result<T, ArenaVecErr> {
-        if self.len() == 0 {
+        if self.is_empty() {
             return Err(ArenaVecErr::Empty);
         }
 
