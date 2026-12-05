@@ -1,3 +1,5 @@
+use std::cell::{Cell, UnsafeCell};
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ArenaErr {
     Alloc,
@@ -5,16 +7,16 @@ pub enum ArenaErr {
 }
 
 pub struct Arena {
-    buf: Vec<u8>,
-    next: usize,
+    buf: UnsafeCell<Vec<u8>>,
+    next: Cell<usize>,
     cap: usize,
 }
 
 impl Arena {
     pub fn new(cap: usize) -> Self {
         Arena {
-            buf: Vec::with_capacity(cap),
-            next: 0,
+            buf: UnsafeCell::new(Vec::with_capacity(cap)),
+            next: Cell::new(0),
             cap,
         }
     }
@@ -24,15 +26,16 @@ impl Arena {
     }
 
     pub fn len(&self) -> usize {
-        self.next
+        self.next.get()
     }
 
-    pub(crate) fn alloc_layout(&mut self, layout: std::alloc::Layout) -> Result<*mut u8, ArenaErr> {
-        let unaligned_ptr = unsafe { self.buf.as_mut_ptr().add(self.next) };
+    pub(crate) fn alloc_layout(&self, layout: std::alloc::Layout) -> Result<*mut u8, ArenaErr> {
+        let unaligned_ptr = unsafe { (*self.buf.get()).as_mut_ptr().add(self.next.get()) };
         let padding = unaligned_ptr.align_offset(layout.align());
 
         let new_next = self
             .next
+            .get()
             .checked_add(padding)
             .and_then(|n| n.checked_add(layout.size()))
             .ok_or(ArenaErr::Oom)?;
@@ -41,12 +44,12 @@ impl Arena {
             return Err(ArenaErr::Oom);
         }
 
-        self.next = new_next;
+        self.next.set(new_next);
 
         Ok(unsafe { unaligned_ptr.add(padding) })
     }
 
-    pub fn alloc<'a, T>(&'a mut self, item: T) -> Result<&'a mut T, ArenaErr> {
+    pub fn alloc<T>(&mut self, item: T) -> Result<&mut T, ArenaErr> {
         let ptr = self.alloc_layout(std::alloc::Layout::new::<T>())? as *mut T;
         unsafe {
             ptr.write(item);
@@ -55,7 +58,7 @@ impl Arena {
     }
 
     pub fn reset(&mut self) {
-        self.next = 0;
+        *self.next.get_mut() = 0;
     }
 }
 
@@ -133,7 +136,7 @@ mod tests {
 
     #[test]
     fn arena_alloc_layout() {
-        let mut a = Arena::new(64);
+        let a = Arena::new(64);
         let layout = Layout::array::<u64>(4).unwrap();
         let ptr = a.alloc_layout(layout).unwrap();
         assert_eq!((ptr as usize) % align_of::<u64>(), 0);
