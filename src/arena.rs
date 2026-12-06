@@ -1,9 +1,11 @@
+use std::alloc::Layout;
 use std::cell::{Cell, UnsafeCell};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ArenaErr {
     Alloc,
     Oom,
+    Realloc,
 }
 
 #[derive(Debug)]
@@ -56,6 +58,23 @@ impl Arena {
             ptr.write(item);
             Ok(&mut *ptr)
         }
+    }
+
+    pub fn realloc<T>(
+        &self,
+        old_ptr: *mut T,
+        old_cap: usize,
+        new_cap: usize,
+    ) -> Result<*mut T, ArenaErr> {
+        let layout = Layout::array::<T>(new_cap).map_err(|_| ArenaErr::Realloc)?;
+        let new_ptr_raw = self.alloc_layout(layout)?;
+        let new_ptr = new_ptr_raw.cast::<T>();
+
+        unsafe {
+            std::ptr::copy_nonoverlapping(old_ptr, new_ptr, old_cap);
+        }
+
+        Ok(unsafe { &mut *new_ptr })
     }
 
     pub fn reset(&mut self) {
