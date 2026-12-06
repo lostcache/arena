@@ -6,6 +6,7 @@ pub enum ArenaErr {
     Oom,
 }
 
+#[derive(Debug)]
 pub struct Arena {
     buf: UnsafeCell<Vec<u8>>,
     next: Cell<usize>,
