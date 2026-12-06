@@ -13,6 +13,7 @@ pub enum ArenaVecErr {
     Empty,
 }
 
+#[derive(Copy, Clone, Debug)]
 pub struct Avec<'a, T> {
     buf: *mut T,
     len: usize,
