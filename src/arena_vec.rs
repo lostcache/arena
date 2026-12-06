@@ -49,23 +49,14 @@ where
         })
     }
 
-    fn realloc(&mut self) -> Result<(), ArenaVecErr> {
+    fn realloc(&mut self) -> Result<(), ArenaErr> {
         let new_cap = if self.cap == 0 {
             4
         } else {
             ((self.cap as f64 * 1.6) as usize).max(self.cap + 1)
         };
 
-        let layout = Layout::array::<T>(new_cap).map_err(|_| ArenaVecErr::Realloc)?;
-        let new_buf = self
-            .arena
-            .alloc_layout(layout)
-            .map_err(|_| ArenaVecErr::Realloc)?
-            .cast::<T>();
-
-        unsafe {
-            std::ptr::copy_nonoverlapping(self.buf, new_buf, self.len);
-        }
+        let new_buf = self.arena.realloc(self.buf, self.len(), new_cap)?;
 
         self.buf = new_buf;
         self.cap = new_cap;
@@ -75,7 +66,7 @@ where
 
     pub fn push(&mut self, item: T) -> Result<(), ArenaVecErr> {
         if self.cap() == self.len() {
-            self.realloc()?;
+            self.realloc().map_err(|_| ArenaVecErr::Realloc)?;
         }
 
         unsafe {
