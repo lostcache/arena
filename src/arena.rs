@@ -178,4 +178,14 @@ mod tests {
         let v = a.alloc([9u8; 8]).unwrap();
         assert_eq!(*v, [9u8; 8]);
     }
+
+    #[test]
+    fn realloc() {
+        let mut a = Arena::new(2048);
+        let old_ptr = a.alloc([1i32, 2, 3]).unwrap().as_mut_ptr();
+
+        let new_ptr = a.realloc(old_ptr, 3, 6).unwrap();
+        let v = unsafe { std::slice::from_raw_parts(new_ptr, 3) };
+        assert_eq!(v, &[1, 2, 3]);
+    }
 }
