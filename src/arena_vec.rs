@@ -6,6 +6,8 @@ use std::slice::SliceIndex;
 
 use crate::arena::{Arena, ArenaErr};
 
+const GROWTH_FACTOR: f64 = 1.6;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ArenaVecErr {
     Realloc,
@@ -50,13 +52,25 @@ where
         })
     }
 
-    fn realloc(&mut self) -> Result<(), ArenaErr> {
-        let new_cap = if self.cap == 0 {
+    fn get_new_cap(cap: usize) -> usize {
+        if cap == 0 {
             4
         } else {
-            ((self.cap as f64 * 1.6) as usize).max(self.cap + 1)
-        };
+            ((cap as f64 * GROWTH_FACTOR) as usize).max(cap + 1)
+        }
+    }
 
+    pub(crate) fn grow(&mut self) -> Result<(), ArenaErr> {
+        let new_cap = Self::get_new_cap(self.cap());
+        let new_buf = self.arena.realloc(self.buf, self.len(), new_cap)?;
+
+        self.buf = new_buf;
+        self.cap = new_cap;
+
+        Ok(())
+    }
+
+    pub(crate) fn grow_with_capacity(&mut self, new_cap: usize) -> Result<(), ArenaErr> {
         let new_buf = self.arena.realloc(self.buf, self.len(), new_cap)?;
 
         self.buf = new_buf;
@@ -67,7 +81,7 @@ where
 
     pub fn push(&mut self, item: T) -> Result<(), ArenaVecErr> {
         if self.cap() == self.len() {
-            self.realloc().map_err(|_| ArenaVecErr::Realloc)?;
+            self.grow().map_err(|_| ArenaVecErr::Realloc)?;
         }
 
         unsafe {
@@ -328,5 +342,26 @@ mod tests {
         let mut v: Avec<i32> = Avec::new(&a);
         v.push(1).unwrap();
         assert_eq!(v.as_mut_slice(), [1]);
+    }
+
+    #[test]
+    fn grow() {
+        let a = Arena::new(1024);
+        let orig_cap = 4usize;
+        let mut v: Avec<i32> = Avec::with_capacity(&a, orig_cap).unwrap();
+        let res = v.grow();
+        assert!(res.is_ok());
+        assert_eq!(v.cap(), Avec::<i32>::get_new_cap(orig_cap));
+    }
+
+    #[test]
+    fn grow_with_capacity() {
+        let a = Arena::new(1024);
+        let orig_cap = 4usize;
+        let mut v: Avec<i32> = Avec::with_capacity(&a, orig_cap).unwrap();
+        let new_cap = Avec::<i32>::get_new_cap(orig_cap);
+        let res = v.grow_with_capacity(new_cap);
+        assert!(res.is_ok());
+        assert_eq!(v.cap(), new_cap);
     }
 }
