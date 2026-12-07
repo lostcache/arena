@@ -182,7 +182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vec_new() {
+    fn new() {
         let a = Arena::new(64);
         let v: Avec<u32> = Avec::new(&a);
         assert_eq!(v.len, 0);
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_with_capacity_zero() {
+    fn with_capacity_zero() {
         let a = Arena::new(64);
         let v: Avec<u64> = Avec::with_capacity(&a, 0).unwrap();
         assert_eq!(v.len, 0);
@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_with_capacity() {
+    fn with_capacity() {
         let a = Arena::new(64);
         let v: Avec<u64> = Avec::with_capacity(&a, 4).unwrap();
         assert_eq!(v.len, 0);
@@ -210,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_with_capacity_alignment() {
+    fn with_capacity_alignment() {
         let mut a = Arena::new(64);
         a.alloc(1u8).unwrap();
 
@@ -221,21 +221,21 @@ mod tests {
     }
 
     #[test]
-    fn vec_with_capacity_oom() {
+    fn with_capacity_oom() {
         let a = Arena::new(16);
         let res: Result<Avec<u64>, ArenaErr> = Avec::with_capacity(&a, 4);
         assert!(matches!(res, Err(ArenaErr::Oom)));
     }
 
     #[test]
-    fn vec_with_capacity_layout_overflow() {
+    fn with_capacity_layout_overflow() {
         let a = Arena::new(64);
         let res: Result<Avec<u64>, ArenaErr> = Avec::with_capacity(&a, usize::MAX);
         assert!(matches!(res, Err(ArenaErr::Alloc)));
     }
 
     #[test]
-    fn vec_get() {
+    fn get() {
         let a = Arena::new(64);
         let mut a: Avec<i32> = Avec::new(&a);
         assert_eq!(a.get(2), Err(ArenaVecErr::OutOfIndex));
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_empty_realloc() {
+    fn empty_realloc() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
 
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_full_realloc() {
+    fn full_realloc() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::with_capacity(&a, 2).unwrap();
 
@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_push_empty() {
+    fn push_empty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
 
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_push_full() {
+    fn push_full() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::with_capacity(&a, 2).unwrap();
 
@@ -286,14 +286,14 @@ mod tests {
     }
 
     #[test]
-    fn vec_pop_empty() {
+    fn pop_empty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
         assert_eq!(v.pop(), Err(ArenaVecErr::Empty));
     }
 
     #[test]
-    fn vec_pop_nonempty() {
+    fn pop_nonempty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
         v.push(1).unwrap();
@@ -301,21 +301,21 @@ mod tests {
     }
 
     #[test]
-    fn vec_slice_empty() {
+    fn slice_empty() {
         let a = Arena::new(64);
         let v: Avec<i32> = Avec::new(&a);
         assert_eq!(v.as_slice(), []);
     }
 
     #[test]
-    fn vec_slice_mut_empty() {
+    fn slice_mut_empty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
         assert_eq!(v.as_mut_slice(), []);
     }
 
     #[test]
-    fn vec_slice_nonempty() {
+    fn slice_nonempty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
         v.push(1).unwrap();
@@ -323,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn vec_mut_slice_nonempty() {
+    fn mut_slice_nonempty() {
         let a = Arena::new(64);
         let mut v: Avec<i32> = Avec::new(&a);
         v.push(1).unwrap();
