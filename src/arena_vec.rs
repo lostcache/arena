@@ -122,6 +122,15 @@ where
             Ok(*ptr as T)
         }
     }
+
+    pub fn fill(&mut self, val: T) {
+        for i in 0..self.cap() {
+            unsafe {
+                self.buf.add(i).write(val);
+            }
+        }
+        self.len = self.cap();
+    }
 }
 
 impl<'a, T> Avec<'a, T> {
@@ -363,5 +372,15 @@ mod tests {
         let res = v.grow_with_capacity(new_cap);
         assert!(res.is_ok());
         assert_eq!(v.cap(), new_cap);
+    }
+
+    #[test]
+    fn fill() {
+        let a = Arena::new(1024);
+        let mut v: Avec<i32> = Avec::with_capacity(&a, 4).unwrap();
+        v.fill(3);
+        for i in 0..v.cap() {
+            assert_eq!(v[i], 3);
+        }
     }
 }
