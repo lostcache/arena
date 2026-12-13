@@ -136,10 +136,10 @@ where
     fn find_ele_in_group(&self, group_idx: usize, match_byte: u16, item: &T) -> Option<usize> {
         let mut bytes = match_byte;
         while bytes != 0 {
-            let s = bytes.trailing_zeros() as usize;
-            let ele = self.data_vec[group_idx * GROUP_SIZE as usize + s];
+            let offset = bytes.trailing_zeros() as usize;
+            let ele = self.data_vec[group_idx * GROUP_SIZE as usize + offset];
             if ele == *item {
-                return Some(group_idx * GROUP_SIZE as usize + s);
+                return Some(group_idx * GROUP_SIZE as usize + offset);
             }
             bytes &= bytes - 1;
         }
@@ -223,6 +223,21 @@ where
         self.data_vec[data_idx] = *item;
         self.len += 1;
         Ok(())
+    }
+
+    fn remove(&mut self, item: &T) {
+        let hash = self.hasher.hash_one(item);
+        if let Some(idx) = self.find_element(hash, item) {
+            let group_idx = if idx == 0 {
+                idx
+            } else {
+                idx / GROUP_SIZE as usize
+            };
+            let offset = idx % GROUP_SIZE as usize;
+            let meta_idx = group_idx * METADATA_WORD_SIZE_BYTES + offset;
+            self.metadata_vec[meta_idx] = 0;
+            self.len -= 1;
+        }
     }
 }
 
@@ -384,5 +399,17 @@ mod tests {
         let mut hm = AHashSet::<i32>::with_capacity(&arena, 32).unwrap();
         assert!(hm.insert(&1).is_ok());
         assert!(hm.contains(&1));
+    }
+
+    #[test]
+    fn remove() {
+        let arena = Arena::new(1024);
+        let mut hm = AHashSet::<i32>::with_capacity(&arena, 32).unwrap();
+        assert!(hm.insert(&1).is_ok());
+        assert!(hm.contains(&1));
+        let len = hm.len();
+        hm.remove(&1);
+        assert!(!hm.contains(&1));
+        assert_eq!(hm.len(), len - 1);
     }
 }
