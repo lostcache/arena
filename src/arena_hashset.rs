@@ -77,7 +77,11 @@ where
 
     fn tag(&self, hash: u64) -> u8 {
         let t = hash as u8;
-        if t < 2 { t + 8 } else { t }
+        if t < 2 {
+            t + 8
+        } else {
+            t
+        }
     }
 
     fn get_first_group_idx(&self, hash: u64) -> usize {
@@ -238,6 +242,115 @@ where
             self.metadata_vec[meta_idx] = 0;
             self.len -= 1;
         }
+    }
+}
+
+pub struct Iter<'b, T> {
+    metadata: &'b [u8],
+    data: &'b [T],
+    group_idx: usize,
+    slot_idx: usize,
+    remaining: usize,
+}
+
+impl<'a, T> AHashSet<'a, T> {
+    pub fn iter(&self) -> Iter<'_, T> {
+        Iter {
+            metadata: self.metadata_vec.as_slice(),
+            data: self.data_vec.as_slice(),
+            group_idx: 0,
+            slot_idx: 0,
+            remaining: self.len,
+        }
+    }
+}
+
+impl<'b, T> Iterator for Iter<'b, T> {
+    type Item = &'b T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 {
+            return None;
+        }
+
+        let num_groups = self.metadata.len().div_euclid(METADATA_WORD_SIZE_BYTES);
+        while self.group_idx < num_groups {
+            let meta_base = self.group_idx * METADATA_WORD_SIZE_BYTES;
+            let group_base = self.group_idx * GROUP_SIZE as usize;
+            while self.slot_idx < GROUP_SIZE as usize {
+                let slot_idx = self.slot_idx;
+                self.slot_idx += 1;
+                if self.metadata[meta_base + slot_idx] as u32 != EMTPY_META_SLOT_TAG {
+                    self.remaining -= 1;
+                    return Some(&self.data[group_base + slot_idx]);
+                }
+            }
+            self.slot_idx = 0;
+            self.group_idx += 1;
+        }
+
+        None
+    }
+}
+
+impl<'a, 'b, T> IntoIterator for &'b AHashSet<'a, T> {
+    type Item = &'b T;
+    type IntoIter = Iter<'b, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+pub struct IntoIter<'a, T> {
+    metadata: Avec<'a, u8>,
+    data: Avec<'a, T>,
+    group_idx: usize,
+    slot_idx: usize,
+    remaining: usize,
+}
+
+impl<'a, T: Copy> IntoIterator for AHashSet<'a, T> {
+    type Item = T;
+    type IntoIter = IntoIter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        IntoIter {
+            metadata: self.metadata_vec,
+            data: self.data_vec,
+            group_idx: 0,
+            slot_idx: 0,
+            remaining: self.len,
+        }
+    }
+}
+
+impl<'a, T: Copy> Iterator for IntoIter<'a, T> {
+    type Item = T;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 {
+            return None;
+        }
+
+        let num_groups = self.metadata.len().div_euclid(METADATA_WORD_SIZE_BYTES);
+        while self.group_idx < num_groups as usize {
+            let meta_base = self.group_idx * METADATA_WORD_SIZE_BYTES as usize;
+            let group_base = self.group_idx * GROUP_SIZE as usize;
+            while self.slot_idx < GROUP_SIZE as usize {
+                let slot_idx = self.slot_idx;
+                self.slot_idx += 1;
+
+                if self.metadata[meta_base + slot_idx] as u32 != EMTPY_META_SLOT_TAG {
+                    self.remaining -= 1;
+                    return Some(self.data[group_base + slot_idx]);
+                }
+            }
+            self.group_idx += 1;
+            self.slot_idx = 0;
+        }
+
+        None
     }
 }
 
@@ -411,5 +524,57 @@ mod tests {
         hm.remove(&1);
         assert!(!hm.contains(&1));
         assert_eq!(hm.len(), len - 1);
+    }
+
+    #[test]
+    fn iter() {
+        let arena = Arena::new(1024);
+        let mut hm = AHashSet::<i32>::with_capacity(&arena, 32).unwrap();
+        assert_eq!(hm.iter().next(), None);
+        assert_eq!((&hm).into_iter().next(), None);
+
+        for i in 0..16 {
+            hm.insert(&i).unwrap();
+        }
+        hm.remove(&3);
+        hm.remove(&12);
+
+        let expected: Vec<i32> = (0..16).filter(|&x| x != 3 && x != 12).collect();
+
+        let mut iter = hm.iter();
+        let mut from_iter: Vec<i32> = (&mut iter).copied().collect();
+        assert_eq!(iter.next(), None);
+        from_iter.sort_unstable();
+        assert_eq!(from_iter, expected);
+
+        let mut from_ref_into_iter: Vec<i32> = Vec::new();
+        for &val in &hm {
+            from_ref_into_iter.push(val);
+        }
+        from_ref_into_iter.sort_unstable();
+        assert_eq!(from_ref_into_iter, expected);
+        assert_eq!(hm.len(), expected.len());
+    }
+
+    #[test]
+    fn into_inter() {
+        let arena = Arena::new(2048);
+        let empty = AHashSet::<i32>::with_capacity(&arena, 32).unwrap();
+        assert_eq!(empty.into_iter().next(), None);
+
+        let mut hm = AHashSet::<i32>::with_capacity(&arena, 32).unwrap();
+        for i in 0..16 {
+            hm.insert(&i).unwrap();
+        }
+        hm.remove(&3);
+        hm.remove(&12);
+
+        let expected: Vec<i32> = (0..16).filter(|&x| x != 3 && x != 12).collect();
+
+        let mut into_iter = hm.into_iter();
+        let mut collected: Vec<i32> = (&mut into_iter).collect();
+        assert_eq!(into_iter.next(), None);
+        collected.sort_unstable();
+        assert_eq!(collected, expected);
     }
 }
