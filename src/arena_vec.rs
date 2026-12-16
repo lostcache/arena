@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn with_capacity_alignment() {
-        let mut a = Arena::new(64);
+        let a = Arena::new(64);
         a.alloc(1u8).unwrap();
 
         let v: Avec<u64> = Avec::with_capacity(&a, 2).unwrap();
