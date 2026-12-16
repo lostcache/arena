@@ -103,7 +103,7 @@ where
     }
 
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    fn match_byte(&self, group_meta: &[u8; 16], byte: u8) -> u16 {
+    fn match_bytes(&self, group_meta: &[u8; 16], byte: u8) -> u16 {
         use std::arch::aarch64::*;
         const WEIGHTS: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 0];
         unsafe {
