@@ -52,7 +52,8 @@ impl Arena {
         Ok(unsafe { unaligned_ptr.add(padding) })
     }
 
-    pub fn alloc<T>(&mut self, item: T) -> Result<&mut T, ArenaErr> {
+    #[allow(clippy::mut_from_ref)]
+    pub fn alloc<T>(&self, item: T) -> Result<&mut T, ArenaErr> {
         let ptr = self.alloc_layout(std::alloc::Layout::new::<T>())? as *mut T;
         unsafe {
             ptr.write(item);
@@ -96,7 +97,7 @@ mod tests {
 
     #[test]
     fn alloc_and_mutate() {
-        let mut a = Arena::new(64);
+        let a = Arena::new(64);
         let x = a.alloc(42u32).unwrap();
         assert_eq!(*x, 42);
         *x = 99;
@@ -122,7 +123,7 @@ mod tests {
         #[derive(Debug, PartialEq)]
         struct Align16(u64);
 
-        let mut a = Arena::new(64);
+        let a = Arena::new(64);
         let b = a.alloc(7u8).unwrap();
         assert_eq!(*b, 7);
 
@@ -138,7 +139,7 @@ mod tests {
 
     #[test]
     fn alloc_oom() {
-        let mut a = Arena::new(8);
+        let a = Arena::new(8);
         assert!(a.alloc(1u32).is_ok());
         let len_before = a.len();
 
@@ -148,7 +149,7 @@ mod tests {
 
     #[test]
     fn alloc_zst() {
-        let mut a = Arena::new(0);
+        let a = Arena::new(0);
         let unit = a.alloc(()).unwrap();
         assert_eq!(*unit, ());
         assert_eq!(a.len(), 0);
@@ -181,7 +182,7 @@ mod tests {
 
     #[test]
     fn realloc() {
-        let mut a = Arena::new(2048);
+        let a = Arena::new(2048);
         let old_ptr = a.alloc([1i32, 2, 3]).unwrap().as_mut_ptr();
 
         let new_ptr = a.realloc(old_ptr, 3, 6).unwrap();
