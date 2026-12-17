@@ -23,10 +23,7 @@ pub struct Avec<'a, T> {
     arena: &'a Arena,
 }
 
-impl<'a, T> Avec<'a, T>
-where
-    T: Copy,
-{
+impl<'a, T> Avec<'a, T> {
     pub fn new(arena: &'a Arena) -> Self {
         Self {
             buf: NonNull::dangling().as_ptr(),
@@ -111,6 +108,19 @@ where
         self.len() == 0
     }
 
+    pub fn as_slice(&self) -> &[T] {
+        unsafe { slice::from_raw_parts(self.buf, self.len) }
+    }
+
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        unsafe { slice::from_raw_parts_mut(self.buf, self.len) }
+    }
+}
+
+impl<'a, T> Avec<'a, T>
+where
+    T: Copy,
+{
     pub fn pop(&mut self) -> Result<T, ArenaVecErr> {
         if self.is_empty() {
             return Err(ArenaVecErr::Empty);
@@ -130,16 +140,6 @@ where
             }
         }
         self.len = self.cap();
-    }
-}
-
-impl<'a, T> Avec<'a, T> {
-    pub fn as_slice(&self) -> &[T] {
-        unsafe { slice::from_raw_parts(self.buf, self.len) }
-    }
-
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        unsafe { slice::from_raw_parts_mut(self.buf, self.len) }
     }
 }
 
