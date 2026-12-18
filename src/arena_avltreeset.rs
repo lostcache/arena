@@ -198,13 +198,22 @@ where
                 (Some(left), None) => return Some(left),
                 (None, Some(right)) => return Some(right),
                 (Some(_), Some(right)) => {
-                    let mut min_idx = right;
-                    while self.buf[min_idx].left.is_some() {
-                        min_idx = self.buf[min_idx].left.unwrap();
+                    let mut successor_idx = right;
+                    while self.buf[successor_idx].left.is_some() {
+                        successor_idx = self.buf[successor_idx].left.unwrap();
                     }
-                    let successor = self.buf[min_idx].val.clone();
-                    self.buf[idx].val = self.buf[min_idx].val.clone();
-                    self.buf[idx].right = self.handle_remove(Some(right), &successor);
+                    let buf = self.buf.as_mut_slice();
+                    if idx < successor_idx {
+                        let (left_mut_slice, right_mut_slice) = buf.split_at_mut(successor_idx);
+                        std::mem::swap(&mut left_mut_slice[idx].val, &mut right_mut_slice[0].val);
+                    } else {
+                        let (left_mut_slice, right_mut_slice) = buf.split_at_mut(idx);
+                        std::mem::swap(
+                            &mut left_mut_slice[successor_idx].val,
+                            &mut right_mut_slice[0].val,
+                        );
+                    }
+                    self.buf[idx].right = self.handle_remove(Some(right), ele);
                 }
             }
         }
