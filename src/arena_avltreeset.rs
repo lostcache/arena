@@ -24,13 +24,13 @@ where
     }
 }
 
-struct ABinTreeSet<'a, T> {
+struct AAvlTreeSet<'a, T> {
     root: Option<usize>,
     buf: Avec<'a, Node<T>>,
     len: usize,
 }
 
-impl<'a, T> ABinTreeSet<'a, T>
+impl<'a, T> AAvlTreeSet<'a, T>
 where
     T: PartialOrd + PartialEq + Clone,
 {
@@ -231,16 +231,16 @@ mod test {
     #[test]
     fn with_capacity() {
         let a = Arena::new(1024);
-        let ahs: Result<ABinTreeSet<i32>, ArenaErr> = ABinTreeSet::with_capacity(&a, 1024);
+        let ahs: Result<AAvlTreeSet<i32>, ArenaErr> = AAvlTreeSet::with_capacity(&a, 1024);
         assert!(!ahs.is_ok());
-        let ahs: Result<ABinTreeSet<i32>, ArenaErr> = ABinTreeSet::with_capacity(&a, 2);
+        let ahs: Result<AAvlTreeSet<i32>, ArenaErr> = AAvlTreeSet::with_capacity(&a, 2);
         assert!(ahs.is_ok());
     }
 
     #[test]
     fn contains() {
         let a = Arena::new(1024);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 16).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
         assert!(!ahs.contains(&1));
         ahs.insert(1).unwrap();
         assert!(ahs.contains(&1));
@@ -254,7 +254,7 @@ mod test {
     /// 2(3) 4(4) 8(5)
     fn update_height() {
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
@@ -291,7 +291,7 @@ mod test {
     ///  2(3) 4(4)                   4(4) 7(2)
     fn rotate_right() {
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
@@ -324,7 +324,7 @@ mod test {
     ///     5(3) 7(4)          2(1) 5(3)
     fn rotate_left() {
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
@@ -352,7 +352,7 @@ mod test {
     #[test]
     fn height_diff() {
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert_eq!(ahs.height_diff(Some(0)), 0);
 
@@ -381,7 +381,7 @@ mod test {
         //  / \       →       / \
         // 2(1) 4(2)        2(1) 4(2)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
         assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
@@ -402,7 +402,7 @@ mod test {
         // / \                            /
         //2(2) 4(3)                      4(3)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
@@ -428,7 +428,7 @@ mod test {
         //  / \                    \
         //5(2) 7(3)                5(2)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(6, 1)).is_ok());
@@ -456,7 +456,7 @@ mod test {
         //      \
         //       4(4)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(2, 2)).is_ok());
@@ -489,7 +489,7 @@ mod test {
         //     /
         //  12(4)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
@@ -517,7 +517,7 @@ mod test {
     #[test]
     fn insert() {
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         let res_empty = ahs.insert(2);
         assert!(res_empty.is_ok());
@@ -545,7 +545,7 @@ mod test {
         // Empty tree.
         //  None  →  None  (remove 5)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         ahs.remove(&5);
         assert_eq!(ahs.len(), 0);
@@ -556,7 +556,7 @@ mod test {
         //    / \        →          / \
         //  3(1) 7(2)              3(1) 7(2)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
@@ -608,7 +608,7 @@ mod test {
         //    / \        →           \
         //  3(1) 7(2)                 7(2)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
@@ -635,7 +635,7 @@ mod test {
         //   /
         // 2(3)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
@@ -665,7 +665,7 @@ mod test {
         //      \
         //      4(3)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
@@ -693,7 +693,7 @@ mod test {
         //    / \        →          /
         //  3(1) 7(2)              3(1)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
         assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
@@ -723,7 +723,7 @@ mod test {
         //  /
         // 2(6)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
@@ -762,7 +762,7 @@ mod test {
         //                    \
         //                    22(6)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
@@ -802,7 +802,7 @@ mod test {
         //            \
         //            8(6)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
@@ -844,7 +844,7 @@ mod test {
         //                   \
         //                   13(6)
         let a = Arena::new(1024 * 32);
-        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
         assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
         assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
