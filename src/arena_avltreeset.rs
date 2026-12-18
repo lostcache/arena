@@ -204,7 +204,7 @@ where
                     }
                     let successor = self.buf[min_idx].val.clone();
                     self.buf[idx].val = self.buf[min_idx].val.clone();
-                    self.handle_remove(Some(min_idx), &successor);
+                    self.buf[idx].right = self.handle_remove(Some(right), &successor);
                 }
             }
         }
