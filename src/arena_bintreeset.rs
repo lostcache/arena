@@ -72,6 +72,79 @@ where
         }
     }
 
+    fn update_height(&mut self, node_idx: usize) {
+        let (mut lh, mut rh) = (-1, -1);
+        if let Some(left) = self.buf[node_idx].left {
+            lh = self.buf[left].height;
+        }
+        if let Some(right) = self.buf[node_idx].right {
+            rh = self.buf[right].height;
+        }
+        self.buf[node_idx].height = 1 + lh.max(rh);
+    }
+
+    fn height_diff(&self, node_idx: Option<usize>) -> i32 {
+        if node_idx.is_none() || node_idx.unwrap() >= self.len {
+            return 0;
+        }
+
+        let node_idx = node_idx.unwrap();
+        let (mut lh, mut rh) = (-1, -1);
+        if let Some(left) = self.buf[node_idx].left {
+            lh = self.buf[left].height;
+        }
+        if let Some(right) = self.buf[node_idx].right {
+            rh = self.buf[right].height;
+        }
+        lh - rh
+    }
+
+    fn rotate_right(&mut self, node_idx: Option<usize>) -> Option<usize> {
+        let node_idx = node_idx?;
+        let node_left_child_idx = self.buf[node_idx].left?;
+        let node_left_child_right_child_idx = self.buf[node_left_child_idx].right;
+        self.buf[node_left_child_idx].right = Some(node_idx);
+        self.buf[node_idx].left = node_left_child_right_child_idx;
+        self.update_height(node_idx);
+        self.update_height(node_left_child_idx);
+        Some(node_left_child_idx)
+    }
+
+    fn rotate_left(&mut self, node_idx: Option<usize>) -> Option<usize> {
+        let node_idx = node_idx?;
+        let node_right_child_idx = self.buf[node_idx].right?;
+        let node_right_child_left_child_idx = self.buf[node_right_child_idx].left;
+        self.buf[node_right_child_idx].left = Some(node_idx);
+        self.buf[node_idx].right = node_right_child_left_child_idx;
+        self.update_height(node_idx);
+        self.update_height(node_right_child_idx);
+        Some(node_right_child_idx)
+    }
+
+    fn rebalance(&mut self, node_idx: Option<usize>) -> Option<usize> {
+        node_idx?;
+        let node_idx = node_idx.unwrap();
+        self.update_height(node_idx);
+
+        let height_diff = self.height_diff(Some(node_idx));
+
+        if height_diff > 1 {
+            if self.height_diff(self.buf[node_idx].left) < 0 {
+                self.buf[node_idx].left = self.rotate_left(self.buf[node_idx].left);
+            }
+            return self.rotate_right(Some(node_idx));
+        }
+
+        if height_diff < -1 {
+            if self.height_diff(self.buf[node_idx].right) > 0 {
+                self.buf[node_idx].right = self.rotate_right(self.buf[node_idx].right);
+            }
+            return self.rotate_left(Some(node_idx));
+        }
+
+        Some(node_idx)
+    }
+
     fn check_contains(&self, curr_node: Option<usize>, ele: &T) -> bool {
         match curr_node {
             None => false,
@@ -117,6 +190,8 @@ where
 mod test {
     use super::*;
 
+    // Tree diagrams below show each node as value(index), where index is the buffer position.
+
     #[test]
     fn with_capacity() {
         let a = Arena::new(1024);
@@ -133,6 +208,274 @@ mod test {
         assert!(!ahs.contains(&1));
         ahs.insert(1).unwrap();
         assert!(ahs.contains(&1));
+    }
+
+    #[test]
+    ///        5(0)
+    ///       / \
+    ///    3(1) 7(2)
+    ///    / \    \
+    /// 2(3) 4(4) 8(5)
+    fn update_height() {
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 0)).is_ok());
+        ahs.len = 6;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[1].left = Some(3);
+        ahs.buf[1].right = Some(4);
+        ahs.buf[2].right = Some(5);
+
+        ahs.update_height(3);
+        assert_eq!(ahs.buf[3].height, 0);
+        ahs.update_height(4);
+        assert_eq!(ahs.buf[4].height, 0);
+        ahs.update_height(1);
+        assert_eq!(ahs.buf[1].height, 1);
+        ahs.update_height(5);
+        assert_eq!(ahs.buf[5].height, 0);
+        ahs.update_height(2);
+        assert_eq!(ahs.buf[2].height, 1);
+        ahs.update_height(0);
+        assert_eq!(ahs.buf[0].height, 2);
+    }
+
+    #[test]
+    ///      5 (0)                  3 (1)
+    ///     / \                    / \
+    ///    3(1) 7(2)    →        2(3) 5(0)
+    ///   / \                          / \
+    ///  2(3) 4(4)                   4(4) 7(2)
+    fn rotate_right() {
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        ahs.len = 5;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[1].left = Some(3);
+        ahs.buf[1].right = Some(4);
+
+        assert_eq!(ahs.rotate_right(Some(0)), Some(1));
+        assert_eq!(ahs.buf[1].left, Some(3));
+        assert_eq!(ahs.buf[1].right, Some(0));
+        assert_eq!(ahs.buf[0].left, Some(4));
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].height, 2);
+        assert_eq!(ahs.buf[2].height, 0);
+        assert_eq!(ahs.buf[3].height, 0);
+        assert_eq!(ahs.buf[4].height, 0);
+    }
+
+    #[test]
+    ///    4 (0)                   6 (2)
+    ///   / \                     / \
+    ///  2(1) 6(2)     →         4(0) 7(4)
+    ///      / \                / \
+    ///     5(3) 7(4)          2(1) 5(3)
+    fn rotate_left() {
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        ahs.len = 5;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[2].left = Some(3);
+        ahs.buf[2].right = Some(4);
+
+        assert_eq!(ahs.rotate_left(Some(0)), Some(2));
+        assert_eq!(ahs.buf[2].left, Some(0));
+        assert_eq!(ahs.buf[2].right, Some(4));
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(3));
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[2].height, 2);
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[3].height, 0);
+        assert_eq!(ahs.buf[4].height, 0);
+    }
+
+    #[test]
+    fn height_diff() {
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert_eq!(ahs.height_diff(Some(0)), 0);
+
+        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        ahs.len = 3;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        assert_eq!(ahs.height_diff(Some(0)), 0);
+
+        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 0)).is_ok());
+        ahs.len = 5;
+        ahs.buf[2].right = Some(3);
+        ahs.buf[3].right = Some(4);
+        ahs.buf[2].height = 2;
+        ahs.buf[0].height = 3;
+        assert_eq!(ahs.height_diff(Some(0)), -2);
+    }
+
+    #[test]
+    fn rebalance() {
+        // Balanced: no rotation.
+        //   3(0)             3(0)
+        //  / \       →       / \
+        // 2(1) 4(2)        2(1) 4(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        ahs.len = 3;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+
+        assert_eq!(ahs.rebalance(Some(0)), Some(0));
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[0].height, 1);
+
+        // Left-left imbalance: single right rotation.
+        //     5(0)                    3(1)
+        //    /                        / \
+        // 3(1)            →         2(2) 5(0)
+        // / \                            /
+        //2(2) 4(3)                      4(3)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        ahs.len = 4;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[1].left = Some(2);
+        ahs.buf[1].right = Some(3);
+
+        assert_eq!(ahs.rebalance(Some(0)), Some(1));
+        assert_eq!(ahs.buf[1].left, Some(2));
+        assert_eq!(ahs.buf[1].right, Some(0));
+        assert_eq!(ahs.buf[0].left, Some(3));
+        assert_eq!(ahs.buf[0].right, None);
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].height, 2);
+
+        // Right-right imbalance: single left rotation.
+        // 4(0)                    6(1)
+        //  \                      / \
+        //   6(1)        →        4(0) 7(3)
+        //  / \                    \
+        //5(2) 7(3)                5(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        ahs.len = 4;
+        ahs.buf[0].right = Some(1);
+        ahs.buf[1].left = Some(2);
+        ahs.buf[1].right = Some(3);
+
+        assert_eq!(ahs.rebalance(Some(0)), Some(1));
+        assert_eq!(ahs.buf[1].left, Some(0));
+        assert_eq!(ahs.buf[1].right, Some(3));
+        assert_eq!(ahs.buf[0].left, None);
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].height, 2);
+
+        // Left-right imbalance: rotate left on left child, then rotate right on node.
+        //     5(0)                         3(3)
+        //    / \                          /   \
+        // 2(1) 8(2)           →         2(1)  5(0)
+        //    \                                 /   \
+        //     3(3)                           4(4) 8(2)
+        //      \
+        //       4(4)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 3)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        ahs.len = 5;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[1].right = Some(3);
+        ahs.buf[3].right = Some(4);
+
+        assert_eq!(ahs.rebalance(Some(0)), Some(3));
+        assert_eq!(ahs.buf[3].left, Some(1));
+        assert_eq!(ahs.buf[3].right, Some(0));
+        assert_eq!(ahs.buf[0].left, Some(4));
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[2].height, 0);
+        assert_eq!(ahs.buf[3].height, 2);
+        assert_eq!(ahs.buf[4].height, 0);
+
+        // Right-left imbalance: rotate right on right child, then rotate left on node.
+        //     10(0)                       15(3)
+        //    /  \                        /    \
+        // 5(1) 20(2)          →       10(0)  20(2)
+        //       /                     /   \
+        //    15(3)                  5(1)  12(4)
+        //     /
+        //  12(4)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: ABinTreeSet<i32> = ABinTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(20, 2)).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 1)).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 0)).is_ok());
+        ahs.len = 5;
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[2].left = Some(3);
+        ahs.buf[3].left = Some(4);
+
+        assert_eq!(ahs.rebalance(Some(0)), Some(3));
+        assert_eq!(ahs.buf[3].left, Some(0));
+        assert_eq!(ahs.buf[3].right, Some(2));
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(4));
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[2].height, 0);
+        assert_eq!(ahs.buf[3].height, 2);
+        assert_eq!(ahs.buf[4].height, 0);
     }
 
     #[test]
