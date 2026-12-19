@@ -8,18 +8,20 @@ struct Node<T> {
     left: Option<usize>,
     right: Option<usize>,
     height: i32,
+    parent: Option<usize>,
 }
 
 impl<T> Node<T>
 where
     T: PartialOrd + PartialEq + Clone,
 {
-    fn new(val: T, height: i32) -> Self {
+    fn new(val: T, height: i32, parent: Option<usize>) -> Self {
         Self {
             val,
             left: None,
             right: None,
             height,
+            parent,
         }
     }
 }
@@ -51,10 +53,11 @@ where
         ele: T,
         curr_height: i32,
         buf: &mut Avec<'a, Node<T>>,
+        parent: Option<usize>,
     ) -> Result<Option<usize>, ArenaVecErr> {
         match curr_node_idx {
             None => {
-                buf.push(Node::new(ele, curr_height))?;
+                buf.push(Node::new(ele, curr_height, parent))?;
                 Ok(Some(buf.len() - 1))
             }
 
@@ -62,9 +65,11 @@ where
                 let left = buf[node_idx].left;
                 let right = buf[node_idx].left;
                 if ele < buf[node_idx].val {
-                    buf[node_idx].left = Self::insert_at(left, ele, curr_height + 1, buf)?;
+                    buf[node_idx].left =
+                        Self::insert_at(left, ele, curr_height + 1, buf, Some(node_idx))?;
                 } else {
-                    buf[node_idx].left = Self::insert_at(right, ele, curr_height + 1, buf)?;
+                    buf[node_idx].left =
+                        Self::insert_at(right, ele, curr_height + 1, buf, Some(node_idx))?;
                 }
 
                 Ok(Some(node_idx))
@@ -102,22 +107,52 @@ where
     fn rotate_right(&mut self, node_idx: Option<usize>) -> Option<usize> {
         let node_idx = node_idx?;
         let node_left_child_idx = self.buf[node_idx].left?;
+        let node_parent = self.buf[node_idx].parent;
+
+        // update curr root's and its left child's parents
+        self.buf[node_idx].parent = Some(node_left_child_idx);
+        self.buf[node_left_child_idx].parent = node_parent;
+
+        // perform the rotation
         let node_left_child_right_child_idx = self.buf[node_left_child_idx].right;
         self.buf[node_left_child_idx].right = Some(node_idx);
         self.buf[node_idx].left = node_left_child_right_child_idx;
+
         self.update_height(node_idx);
         self.update_height(node_left_child_idx);
+
+        // update the root's left child's right child's parent if exists
+        if let Some(node_left_child_right_child_idx) = node_left_child_right_child_idx {
+            self.buf[node_left_child_right_child_idx].parent = Some(node_idx);
+        }
+
+        // new root
         Some(node_left_child_idx)
     }
 
     fn rotate_left(&mut self, node_idx: Option<usize>) -> Option<usize> {
         let node_idx = node_idx?;
         let node_right_child_idx = self.buf[node_idx].right?;
+        let node_parent = self.buf[node_idx].parent;
+
+        // update curr root's and its right child's parents
+        self.buf[node_idx].parent = Some(node_right_child_idx);
+        self.buf[node_right_child_idx].parent = node_parent;
+
+        // perform the rotation;
         let node_right_child_left_child_idx = self.buf[node_right_child_idx].left;
         self.buf[node_right_child_idx].left = Some(node_idx);
         self.buf[node_idx].right = node_right_child_left_child_idx;
+
         self.update_height(node_idx);
         self.update_height(node_right_child_idx);
+
+        // update root's right child's left child's parent if exists
+        if let Some(node_right_child_left_child_idx) = node_right_child_left_child_idx {
+            self.buf[node_right_child_left_child_idx].parent = Some(node_idx);
+        }
+
+        // new root
         Some(node_right_child_idx)
     }
 
@@ -175,8 +210,8 @@ where
             return Ok(());
         }
 
-        let idx =
-            Self::insert_at(self.root, ele, 0, &mut self.buf).map_err(|_| ArenaErr::Realloc)?;
+        let idx = Self::insert_at(self.root, ele, 0, &mut self.buf, None)
+            .map_err(|_| ArenaErr::Realloc)?;
         if self.len == 0 {
             self.root = idx;
         }
@@ -185,35 +220,49 @@ where
         Ok(())
     }
 
-    fn handle_remove(&mut self, node_idx: Option<usize>, ele: &T) -> Option<usize> {
-        let idx = node_idx?;
+    fn swap_node_values(&mut self, idx1: usize, idx2: usize) {
+        if idx1 == idx2 {
+            return;
+        }
+        let buf = self.buf.as_mut_slice();
+        if idx1 < idx2 {
+            let (left_mut_slice, right_mut_slice) = buf.split_at_mut(idx2);
+            std::mem::swap(&mut left_mut_slice[idx1].val, &mut right_mut_slice[0].val);
+        } else {
+            let (left_mut_slice, right_mut_slice) = buf.split_at_mut(idx1);
+            std::mem::swap(&mut left_mut_slice[idx2].val, &mut right_mut_slice[0].val);
+        }
+    }
 
+    fn handle_remove(
+        &mut self,
+        node_idx: Option<usize>,
+        ele: &T,
+        parent: Option<usize>,
+    ) -> Option<usize> {
+        let idx = node_idx?;
         if ele < &self.buf[idx].val {
-            self.buf[idx].left = self.handle_remove(self.buf[idx].left, ele);
+            self.buf[idx].left = self.handle_remove(self.buf[idx].left, ele, Some(idx));
         } else if ele > &self.buf[idx].val {
-            self.buf[idx].right = self.handle_remove(self.buf[idx].right, ele);
+            self.buf[idx].right = self.handle_remove(self.buf[idx].right, ele, Some(idx));
         } else {
             match (self.buf[idx].left, self.buf[idx].right) {
                 (None, None) => return None,
-                (Some(left), None) => return Some(left),
-                (None, Some(right)) => return Some(right),
+                (Some(left), None) => {
+                    self.buf[left].parent = parent;
+                    return Some(left);
+                }
+                (None, Some(right)) => {
+                    self.buf[right].parent = parent;
+                    return Some(right);
+                }
                 (Some(_), Some(right)) => {
                     let mut successor_idx = right;
                     while self.buf[successor_idx].left.is_some() {
                         successor_idx = self.buf[successor_idx].left.unwrap();
                     }
-                    let buf = self.buf.as_mut_slice();
-                    if idx < successor_idx {
-                        let (left_mut_slice, right_mut_slice) = buf.split_at_mut(successor_idx);
-                        std::mem::swap(&mut left_mut_slice[idx].val, &mut right_mut_slice[0].val);
-                    } else {
-                        let (left_mut_slice, right_mut_slice) = buf.split_at_mut(idx);
-                        std::mem::swap(
-                            &mut left_mut_slice[successor_idx].val,
-                            &mut right_mut_slice[0].val,
-                        );
-                    }
-                    self.buf[idx].right = self.handle_remove(Some(right), ele);
+                    self.swap_node_values(idx, successor_idx);
+                    self.buf[idx].right = self.handle_remove(Some(right), ele, Some(idx));
                 }
             }
         }
@@ -226,7 +275,7 @@ where
             return;
         }
 
-        self.root = self.handle_remove(self.root, ele);
+        self.root = self.handle_remove(self.root, ele, None);
         self.len -= 1;
     }
 }
@@ -253,6 +302,7 @@ mod test {
         assert!(!ahs.contains(&1));
         ahs.insert(1).unwrap();
         assert!(ahs.contains(&1));
+        assert_eq!(ahs.buf[0].parent, None);
     }
 
     #[test]
@@ -265,18 +315,24 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(8, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 0, Some(2))).is_ok());
         ahs.len = 6;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
         ahs.buf[1].left = Some(3);
         ahs.buf[1].right = Some(4);
         ahs.buf[2].right = Some(5);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(1));
+        assert_eq!(ahs.buf[4].parent, Some(1));
+        assert_eq!(ahs.buf[5].parent, Some(2));
 
         ahs.update_height(3);
         assert_eq!(ahs.buf[3].height, 0);
@@ -302,11 +358,11 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(1))).is_ok());
         ahs.len = 5;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
@@ -323,6 +379,16 @@ mod test {
         assert_eq!(ahs.buf[2].height, 0);
         assert_eq!(ahs.buf[3].height, 0);
         assert_eq!(ahs.buf[4].height, 0);
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(1));
+        assert_eq!(ahs.buf[4].parent, Some(0));
+
+        // Cannot rotate a node without a left child, and its parent must not change.
+        assert_eq!(ahs.rotate_right(Some(4)), None);
+        assert_eq!(ahs.buf[4].parent, Some(0));
+        assert_eq!(ahs.buf[0].parent, Some(1));
     }
 
     #[test]
@@ -335,11 +401,11 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(6, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(2))).is_ok());
         ahs.len = 5;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
@@ -356,6 +422,16 @@ mod test {
         assert_eq!(ahs.buf[1].height, 0);
         assert_eq!(ahs.buf[3].height, 0);
         assert_eq!(ahs.buf[4].height, 0);
+        assert_eq!(ahs.buf[0].parent, Some(2));
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, None);
+        assert_eq!(ahs.buf[3].parent, Some(0));
+        assert_eq!(ahs.buf[4].parent, Some(2));
+
+        // Cannot rotate a node without a right child, and its parent must not change.
+        assert_eq!(ahs.rotate_left(Some(4)), None);
+        assert_eq!(ahs.buf[4].parent, Some(2));
+        assert_eq!(ahs.buf[2].parent, None);
     }
 
     #[test]
@@ -365,22 +441,27 @@ mod test {
 
         assert_eq!(ahs.height_diff(Some(0)), 0);
 
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(0))).is_ok());
         ahs.len = 3;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
         assert_eq!(ahs.height_diff(Some(0)), 0);
 
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(6, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 0, Some(3))).is_ok());
         ahs.len = 5;
         ahs.buf[2].right = Some(3);
         ahs.buf[3].right = Some(4);
         ahs.buf[2].height = 2;
         ahs.buf[0].height = 3;
         assert_eq!(ahs.height_diff(Some(0)), -2);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(2));
+        assert_eq!(ahs.buf[4].parent, Some(3));
     }
 
     #[test]
@@ -392,9 +473,9 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(0))).is_ok());
         ahs.len = 3;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
@@ -403,6 +484,9 @@ mod test {
         assert_eq!(ahs.buf[0].left, Some(1));
         assert_eq!(ahs.buf[0].right, Some(2));
         assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(0));
 
         // Left-left imbalance: single right rotation.
         //     5(0)                    3(1)
@@ -413,10 +497,10 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(1))).is_ok());
         ahs.len = 4;
         ahs.buf[0].left = Some(1);
         ahs.buf[1].left = Some(2);
@@ -429,6 +513,10 @@ mod test {
         assert_eq!(ahs.buf[0].right, None);
         assert_eq!(ahs.buf[0].height, 1);
         assert_eq!(ahs.buf[1].height, 2);
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(1));
+        assert_eq!(ahs.buf[3].parent, Some(0));
 
         // Right-right imbalance: single left rotation.
         // 4(0)                    6(1)
@@ -439,10 +527,10 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(4, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(6, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(1))).is_ok());
         ahs.len = 4;
         ahs.buf[0].right = Some(1);
         ahs.buf[1].left = Some(2);
@@ -455,6 +543,10 @@ mod test {
         assert_eq!(ahs.buf[0].right, Some(2));
         assert_eq!(ahs.buf[0].height, 1);
         assert_eq!(ahs.buf[1].height, 2);
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(1));
 
         // Left-right imbalance: rotate left on left child, then rotate right on node.
         //     5(0)                         3(3)
@@ -467,11 +559,11 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(8, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(3))).is_ok());
         ahs.len = 5;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
@@ -488,6 +580,11 @@ mod test {
         assert_eq!(ahs.buf[2].height, 0);
         assert_eq!(ahs.buf[3].height, 2);
         assert_eq!(ahs.buf[4].height, 0);
+        assert_eq!(ahs.buf[0].parent, Some(3));
+        assert_eq!(ahs.buf[1].parent, Some(3));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, None);
+        assert_eq!(ahs.buf[4].parent, Some(0));
 
         // Right-left imbalance: rotate right on right child, then rotate left on node.
         //     10(0)                       15(3)
@@ -500,11 +597,11 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(20, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(15, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(12, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(20, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 1, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 0, Some(3))).is_ok());
         ahs.len = 5;
         ahs.buf[0].left = Some(1);
         ahs.buf[0].right = Some(2);
@@ -521,6 +618,11 @@ mod test {
         assert_eq!(ahs.buf[2].height, 0);
         assert_eq!(ahs.buf[3].height, 2);
         assert_eq!(ahs.buf[4].height, 0);
+        assert_eq!(ahs.buf[0].parent, Some(3));
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(3));
+        assert_eq!(ahs.buf[3].parent, None);
+        assert_eq!(ahs.buf[4].parent, Some(0));
     }
 
     #[test]
@@ -531,22 +633,36 @@ mod test {
         let res_empty = ahs.insert(2);
         assert!(res_empty.is_ok());
         assert_eq!(ahs.len(), 1);
+        assert_eq!(ahs.buf[0].parent, None);
 
         let res_non_empty = ahs.insert(1);
         assert!(res_non_empty.is_ok());
         assert_eq!(ahs.len(), 2);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
 
         let res_non_empty = ahs.insert(3);
         assert!(res_non_empty.is_ok());
         assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(1));
 
         let res_non_empty = ahs.insert(4);
         assert!(res_non_empty.is_ok());
         assert_eq!(ahs.len(), 4);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(1));
+        assert_eq!(ahs.buf[3].parent, Some(2));
 
         let repeating = ahs.insert(1);
         assert!(repeating.is_ok());
         assert_eq!(ahs.len(), 4);
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(1));
+        assert_eq!(ahs.buf[3].parent, Some(2));
     }
 
     #[test]
@@ -567,9 +683,9 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
         ahs.len = 3;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -586,6 +702,9 @@ mod test {
         assert!(ahs.contains(&5));
         assert!(ahs.contains(&7));
         assert!(!ahs.contains(&9));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(0));
 
         // Remove all values until the tree is empty.
         ahs.remove(&3);
@@ -597,6 +716,8 @@ mod test {
         assert!(ahs.contains(&5));
         assert!(ahs.contains(&7));
         assert!(!ahs.contains(&3));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
 
         ahs.remove(&7);
         assert_eq!(ahs.len(), 1);
@@ -606,6 +727,7 @@ mod test {
         assert_eq!(ahs.buf[0].height, 0);
         assert!(ahs.contains(&5));
         assert!(!ahs.contains(&7));
+        assert_eq!(ahs.buf[0].parent, None);
 
         ahs.remove(&5);
         assert_eq!(ahs.len(), 0);
@@ -619,9 +741,9 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
         ahs.len = 3;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -636,6 +758,8 @@ mod test {
         assert!(!ahs.contains(&3));
         assert!(ahs.contains(&5));
         assert!(ahs.contains(&7));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
 
         // (Some, None): replace the node with its left child.
         //       5(0)                   5(0)
@@ -646,10 +770,10 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(1))).is_ok());
         ahs.len = 4;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -666,6 +790,9 @@ mod test {
         assert!(ahs.contains(&2));
         assert!(ahs.contains(&5));
         assert!(ahs.contains(&7));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(0));
 
         // (None, Some): replace the node with its right child.
         //       5(0)                   5(0)
@@ -676,10 +803,10 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(4, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(1))).is_ok());
         ahs.len = 4;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -696,6 +823,9 @@ mod test {
         assert!(ahs.contains(&4));
         assert!(ahs.contains(&5));
         assert!(ahs.contains(&7));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(0));
 
         // (Some, Some): replace the node with its in-order successor.
         //     5(0)                 7(0)
@@ -704,9 +834,9 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
         ahs.len = 3;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -722,6 +852,8 @@ mod test {
         assert!(!ahs.contains(&5));
         assert!(ahs.contains(&3));
         assert!(ahs.contains(&7));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
 
         // Left-left imbalance: remove 20, then single right rotation.
         //         10(0)                            5(1)
@@ -734,13 +866,13 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(15, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(20, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(20, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(3))).is_ok());
         ahs.len = 7;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -761,6 +893,12 @@ mod test {
         assert_eq!(ahs.buf[1].height, 2);
         assert!(!ahs.contains(&20));
         assert!(ahs.contains(&2));
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(1));
+        assert_eq!(ahs.buf[4].parent, Some(0));
+        assert_eq!(ahs.buf[6].parent, Some(3));
 
         // Right-right imbalance: remove 3, then single left rotation.
         //         10(0)                             15(2)
@@ -773,13 +911,13 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(15, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(12, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(20, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(22, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(20, 1, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(22, 0, Some(5))).is_ok());
         ahs.len = 7;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -801,6 +939,12 @@ mod test {
         assert_eq!(ahs.buf[5].height, 1);
         assert!(!ahs.contains(&3));
         assert!(ahs.contains(&22));
+        assert_eq!(ahs.buf[0].parent, Some(2));
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, None);
+        assert_eq!(ahs.buf[4].parent, Some(0));
+        assert_eq!(ahs.buf[5].parent, Some(2));
+        assert_eq!(ahs.buf[6].parent, Some(5));
 
         // Left-right imbalance: remove 12, rotate left on left child, then rotate right on node.
         //           10(0)                                  7(4)
@@ -813,13 +957,13 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(15, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(3, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(7, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(12, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(8, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 1, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 0, Some(4))).is_ok());
         ahs.len = 7;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -843,6 +987,12 @@ mod test {
         assert_eq!(ahs.buf[4].height, 2);
         assert!(!ahs.contains(&12));
         assert!(ahs.contains(&8));
+        assert_eq!(ahs.buf[0].parent, Some(4));
+        assert_eq!(ahs.buf[1].parent, Some(4));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(1));
+        assert_eq!(ahs.buf[4].parent, None);
+        assert_eq!(ahs.buf[6].parent, Some(0));
 
         // Right-left imbalance: remove 2, rotate right on right child, then rotate left on node.
         //           10(0)                                   12(4)
@@ -855,13 +1005,13 @@ mod test {
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        assert!(ahs.buf.push(Node::new(10, 3)).is_ok());
-        assert!(ahs.buf.push(Node::new(5, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(15, 2)).is_ok());
-        assert!(ahs.buf.push(Node::new(2, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(12, 1)).is_ok());
-        assert!(ahs.buf.push(Node::new(18, 0)).is_ok());
-        assert!(ahs.buf.push(Node::new(13, 0)).is_ok());
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 1, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(18, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(13, 0, Some(4))).is_ok());
         ahs.len = 7;
         ahs.root = Some(0);
         ahs.buf[0].left = Some(1);
@@ -885,5 +1035,74 @@ mod test {
         assert_eq!(ahs.buf[4].height, 2);
         assert!(!ahs.contains(&2));
         assert!(ahs.contains(&13));
+        assert_eq!(ahs.buf[0].parent, Some(4));
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(4));
+        assert_eq!(ahs.buf[4].parent, None);
+        assert_eq!(ahs.buf[5].parent, Some(2));
+        assert_eq!(ahs.buf[6].parent, Some(2));
+
+        // (Some(_), Some(right)) with a deep successor: remove 10.
+        // The successor 12(4) is below 20(2)->15(3), and it has right child 13(5).
+        // This also tests (None, Some(right)) when 12(4) is replaced by 13(5).
+        //         10(0)                       12(0)
+        //        /     \                     /     \
+        //      5(1)    20(2)       →       5(1)    20(2)
+        //     /  \     /   \              /  \     /   \
+        //   3(6) 7(7) 15(3) 25(8)       3(6) 7(7) 15(3) 25(8)
+        //  /          /  \                      /  \
+        // 2(10)     12(4) 17(9)               13(5) 17(9)
+        //             \
+        //            13(5)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        assert!(ahs.buf.push(Node::new(10, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(5, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(20, 3, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(15, 2, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(12, 1, Some(3))).is_ok());
+        assert!(ahs.buf.push(Node::new(13, 0, Some(4))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 1, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(25, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(17, 0, Some(3))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 0, Some(6))).is_ok());
+        ahs.len = 11;
+        ahs.root = Some(0);
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[1].left = Some(6);
+        ahs.buf[1].right = Some(7);
+        ahs.buf[2].left = Some(3);
+        ahs.buf[2].right = Some(8);
+        ahs.buf[3].left = Some(4);
+        ahs.buf[3].right = Some(9);
+        ahs.buf[4].right = Some(5);
+        ahs.buf[6].left = Some(10);
+
+        ahs.remove(&10);
+        assert_eq!(ahs.len(), 10);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 12);
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[2].left, Some(3));
+        assert_eq!(ahs.buf[3].left, Some(5));
+        assert_eq!(ahs.buf[3].right, Some(9));
+        assert_eq!(ahs.buf[4].val, 10);
+        assert!(!ahs.contains(&10));
+        assert!(ahs.contains(&13));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[3].parent, Some(2));
+        assert_eq!(ahs.buf[4].parent, Some(3));
+        assert_eq!(ahs.buf[5].parent, Some(3));
+        assert_eq!(ahs.buf[6].parent, Some(1));
+        assert_eq!(ahs.buf[7].parent, Some(1));
+        assert_eq!(ahs.buf[8].parent, Some(2));
+        assert_eq!(ahs.buf[9].parent, Some(3));
+        assert_eq!(ahs.buf[10].parent, Some(6));
     }
 }
