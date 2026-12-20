@@ -336,6 +336,9 @@ impl<'b, T> Iterator for AAvlTreeSetIter<'b, T> {
                         return Some(&self.nodes[temp_curr_node_idx]);
                     }
 
+                    for n in self.nodes.iter() {
+                        n.visited_for_iter.set(false);
+                    }
                     None
                 }
             }
@@ -1576,5 +1579,25 @@ mod test {
             ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
             vec![3, 5, 6, 7, 8, 9]
         );
+
+        // Repeated iteration after the first iteration completes.
+        //      4(0)
+        //    /      \
+        //  2(1)     5(2)
+        //  / \
+        // 1(3) 3(4)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(2).unwrap();
+        ahs.insert(3).unwrap();
+        ahs.insert(4).unwrap();
+        ahs.insert(5).unwrap();
+
+        let first: Vec<i32> = ahs.iter().map(|node| node.val).collect();
+        let second: Vec<i32> = ahs.iter().map(|node| node.val).collect();
+
+        assert_eq!(first, vec![1, 2, 3, 4, 5]);
+        assert_eq!(second, first);
     }
 }
