@@ -1,14 +1,18 @@
+use std::cell::Cell;
+
 use crate::{
     arena::*,
     arena_vec::{ArenaVecErr, Avec},
 };
 
-struct Node<T> {
+#[derive(Debug)]
+pub struct Node<T> {
     val: T,
     left: Option<usize>,
     right: Option<usize>,
     height: i32,
     parent: Option<usize>,
+    visited_for_iter: Cell<bool>,
 }
 
 impl<T> Node<T>
@@ -22,6 +26,7 @@ where
             right: None,
             height,
             parent,
+            visited_for_iter: Cell::new(false),
         }
     }
 }
@@ -273,6 +278,68 @@ where
 
         self.root = self.handle_remove(self.root, ele, None);
         self.len -= 1;
+    }
+}
+
+pub struct AAvlTreeSetIter<'a, T> {
+    curr_node_idx: Option<usize>,
+    nodes: &'a [Node<T>],
+    root: Option<usize>,
+}
+
+impl<'a, T> AAvlTreeSet<'a, T> {
+    pub fn iter(&mut self) -> AAvlTreeSetIter<'_, T> {
+        AAvlTreeSetIter {
+            curr_node_idx: None,
+            nodes: self.buf.as_slice(),
+            root: self.root,
+        }
+    }
+}
+
+impl<'b, T> Iterator for AAvlTreeSetIter<'b, T> {
+    type Item = &'b Node<T>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.root?;
+        match self.curr_node_idx {
+            None => {
+                let mut curr_node_idx = self.root.unwrap();
+                while self.nodes[curr_node_idx].left.is_some() {
+                    curr_node_idx = self.nodes[curr_node_idx].left.unwrap();
+                }
+                self.nodes[curr_node_idx].visited_for_iter.set(true);
+                self.curr_node_idx = Some(curr_node_idx);
+                Some(&self.nodes[curr_node_idx])
+            }
+            Some(curr_node_idx) => {
+                let right = self.nodes[curr_node_idx].right;
+                if let Some(right_idx) = right {
+                    let mut curr_node_idx = right_idx;
+                    while self.nodes[curr_node_idx].left.is_some() {
+                        curr_node_idx = self.nodes[curr_node_idx].left.unwrap();
+                    }
+                    self.nodes[curr_node_idx].visited_for_iter.set(true);
+                    self.curr_node_idx = Some(curr_node_idx);
+                    Some(&self.nodes[curr_node_idx])
+                } else {
+                    let mut temp_curr_node_idx = curr_node_idx;
+                    while self.nodes[temp_curr_node_idx].parent.is_some()
+                        && self.nodes[temp_curr_node_idx].visited_for_iter.get()
+                    {
+                        temp_curr_node_idx = self.nodes[temp_curr_node_idx].parent.unwrap();
+                    }
+
+                    if !self.nodes[temp_curr_node_idx].visited_for_iter.get() {
+                        self.nodes[temp_curr_node_idx].visited_for_iter.set(true);
+                        self.curr_node_idx = Some(temp_curr_node_idx);
+                        return Some(&self.nodes[temp_curr_node_idx]);
+                    }
+
+                    None
+                }
+            }
+        }
     }
 }
 
@@ -1361,5 +1428,153 @@ mod test {
         assert_eq!(ahs.buf[8].parent, Some(2));
         assert_eq!(ahs.buf[9].parent, Some(3));
         assert_eq!(ahs.buf[10].parent, Some(6));
+    }
+
+    #[test]
+    fn iter() {
+        // Balanced tree from insert().
+        //      2(0)
+        //     /    \
+        //   1(1)   3(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(2).unwrap();
+        ahs.insert(3).unwrap();
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+
+        // Empty tree.
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        let vals: Vec<i32> = ahs.iter().map(|node| node.val).collect();
+        assert_eq!(vals, Vec::<i32>::new());
+        assert!(ahs.iter().next().is_none());
+
+        // One element.
+        // 42(0)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        assert!(ahs.buf.push(Node::new(42, 0, None)).is_ok());
+        ahs.len = 1;
+        ahs.root = Some(0);
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![42]
+        );
+
+        let mut it = ahs.iter();
+        assert_eq!(it.next().map(|node| node.val), Some(42));
+        assert!(it.next().is_none());
+
+        // Left chained.
+        //   3(0)
+        //   /
+        // 2(1)
+        // /
+        // 1(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        assert!(ahs.buf.push(Node::new(3, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(1, 0, Some(1))).is_ok());
+        ahs.len = 3;
+        ahs.root = Some(0);
+        ahs.buf[0].left = Some(1);
+        ahs.buf[1].left = Some(2);
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+
+        // Right chained.
+        // 1(0)
+        //  \
+        //   2(1)
+        //    \
+        //     3(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        assert!(ahs.buf.push(Node::new(1, 2, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 1, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(1))).is_ok());
+        ahs.len = 3;
+        ahs.root = Some(0);
+        ahs.buf[0].right = Some(1);
+        ahs.buf[1].right = Some(2);
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+
+        // Left heavy.
+        //      5(0)
+        //     /    \
+        //   3(1)   7(2)
+        //   / \
+        // 2(3) 4(4)
+        // /
+        // 1(5)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(2, 1, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(4, 0, Some(1))).is_ok());
+        assert!(ahs.buf.push(Node::new(1, 0, Some(3))).is_ok());
+        ahs.len = 6;
+        ahs.root = Some(0);
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[1].left = Some(3);
+        ahs.buf[1].right = Some(4);
+        ahs.buf[3].left = Some(5);
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5, 7]
+        );
+
+        // Right heavy.
+        //         5(0)
+        //       /      \
+        //    3(1)      7(2)
+        //              /  \
+        //            6(3) 8(4)
+        //                    \
+        //                    9(5)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 16).unwrap();
+
+        assert!(ahs.buf.push(Node::new(5, 3, None)).is_ok());
+        assert!(ahs.buf.push(Node::new(3, 0, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(7, 2, Some(0))).is_ok());
+        assert!(ahs.buf.push(Node::new(6, 0, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(8, 1, Some(2))).is_ok());
+        assert!(ahs.buf.push(Node::new(9, 0, Some(4))).is_ok());
+        ahs.len = 6;
+        ahs.root = Some(0);
+        ahs.buf[0].left = Some(1);
+        ahs.buf[0].right = Some(2);
+        ahs.buf[2].left = Some(3);
+        ahs.buf[2].right = Some(4);
+        ahs.buf[4].right = Some(5);
+
+        assert_eq!(
+            ahs.iter().map(|node| node.val).collect::<Vec<_>>(),
+            vec![3, 5, 6, 7, 8, 9]
+        );
     }
 }
