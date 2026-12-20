@@ -49,30 +49,27 @@ where
     }
 
     fn insert_at(
+        &mut self,
         curr_node_idx: Option<usize>,
         ele: T,
-        curr_height: i32,
-        buf: &mut Avec<'a, Node<T>>,
         parent: Option<usize>,
     ) -> Result<Option<usize>, ArenaVecErr> {
         match curr_node_idx {
             None => {
-                buf.push(Node::new(ele, curr_height, parent))?;
-                Ok(Some(buf.len() - 1))
+                self.buf.push(Node::new(ele, 0, parent))?;
+                Ok(Some(self.buf.len() - 1))
             }
 
             Some(node_idx) => {
-                let left = buf[node_idx].left;
-                let right = buf[node_idx].left;
-                if ele < buf[node_idx].val {
-                    buf[node_idx].left =
-                        Self::insert_at(left, ele, curr_height + 1, buf, Some(node_idx))?;
+                let left = self.buf[node_idx].left;
+                let right = self.buf[node_idx].right;
+                if ele < self.buf[node_idx].val {
+                    self.buf[node_idx].left = self.insert_at(left, ele, Some(node_idx))?;
                 } else {
-                    buf[node_idx].left =
-                        Self::insert_at(right, ele, curr_height + 1, buf, Some(node_idx))?;
+                    self.buf[node_idx].right = self.insert_at(right, ele, Some(node_idx))?;
                 }
-
-                Ok(Some(node_idx))
+                Self::update_height(self.buf.as_mut_slice(), node_idx);
+                Ok(self.rebalance(Some(node_idx)))
             }
         }
     }
@@ -210,11 +207,10 @@ where
             return Ok(());
         }
 
-        let idx = Self::insert_at(self.root, ele, 0, &mut self.buf, None)
+        let idx = self
+            .insert_at(self.root, ele, None)
             .map_err(|_| ArenaErr::Realloc)?;
-        if self.len == 0 {
-            self.root = idx;
-        }
+        self.root = idx;
         self.len += 1;
 
         Ok(())
@@ -627,42 +623,303 @@ mod test {
 
     #[test]
     fn insert() {
+        // Empty tree:
+        //  None  →  5(0)
         let a = Arena::new(1024 * 32);
         let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        let res_empty = ahs.insert(2);
-        assert!(res_empty.is_ok());
+        assert_eq!(ahs.root, None);
+        ahs.insert(5).unwrap();
         assert_eq!(ahs.len(), 1);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 5);
+        assert_eq!(ahs.buf[0].left, None);
+        assert_eq!(ahs.buf[0].right, None);
         assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[0].height, 0);
 
-        let res_non_empty = ahs.insert(1);
-        assert!(res_non_empty.is_ok());
-        assert_eq!(ahs.len(), 2);
+        // Duplicate insert:
+        // 5(0) → 5(0)
+        ahs.insert(5).unwrap();
+        assert_eq!(ahs.len(), 1);
+        assert_eq!(ahs.buf.len(), 1);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 5);
+
+        // Insert into non-empty tree without rotation:
+        //   2(0)
+        //  /    \
+        // 1(1)  3(2)
+        //          \
+        //           4(3)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(2).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(3).unwrap();
+        ahs.insert(4).unwrap();
+
+        assert_eq!(ahs.len(), 4);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 2);
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(2));
         assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[0].height, 2);
+        assert_eq!(ahs.buf[1].val, 1);
         assert_eq!(ahs.buf[1].parent, Some(0));
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[2].val, 3);
+        assert_eq!(ahs.buf[2].right, Some(3));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[2].height, 1);
+        assert_eq!(ahs.buf[3].val, 4);
+        assert_eq!(ahs.buf[3].parent, Some(2));
+        assert_eq!(ahs.buf[3].height, 0);
 
-        let res_non_empty = ahs.insert(3);
-        assert!(res_non_empty.is_ok());
+        // Balanced:
+        //   2(0)
+        //  /    \
+        // 1(1)  3(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(2).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(3).unwrap();
+
         assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 2);
+        assert_eq!(ahs.buf[0].left, Some(1));
+        assert_eq!(ahs.buf[0].right, Some(2));
         assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[0].height, 1);
+        assert_eq!(ahs.buf[1].val, 1);
         assert_eq!(ahs.buf[1].parent, Some(0));
-        assert_eq!(ahs.buf[2].parent, Some(1));
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[2].val, 3);
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[2].height, 0);
 
-        let res_non_empty = ahs.insert(4);
-        assert!(res_non_empty.is_ok());
-        assert_eq!(ahs.len(), 4);
-        assert_eq!(ahs.buf[0].parent, None);
-        assert_eq!(ahs.buf[1].parent, Some(0));
-        assert_eq!(ahs.buf[2].parent, Some(1));
-        assert_eq!(ahs.buf[3].parent, Some(2));
+        // Left-left imbalance: single right rotation.
+        //   3(0)              2(1)
+        //  /          →       /    \
+        // 2(1)              1(2)   3(0)
+        // /
+        // 1(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
 
-        let repeating = ahs.insert(1);
-        assert!(repeating.is_ok());
-        assert_eq!(ahs.len(), 4);
-        assert_eq!(ahs.buf[0].parent, None);
-        assert_eq!(ahs.buf[1].parent, Some(0));
+        ahs.insert(3).unwrap();
+        ahs.insert(2).unwrap();
+        ahs.insert(1).unwrap();
+
+        assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.root, Some(1));
+        assert_eq!(ahs.buf[1].val, 2);
+        assert_eq!(ahs.buf[1].left, Some(2));
+        assert_eq!(ahs.buf[1].right, Some(0));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[1].height, 1);
+        assert_eq!(ahs.buf[2].val, 1);
         assert_eq!(ahs.buf[2].parent, Some(1));
-        assert_eq!(ahs.buf[3].parent, Some(2));
+        assert_eq!(ahs.buf[2].height, 0);
+        assert_eq!(ahs.buf[0].val, 3);
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[0].height, 0);
+
+        // Right-right imbalance: single left rotation.
+        // 1(0)                  2(1)
+        //  \           →       /    \
+        //   2(1)              1(0)   3(2)
+        //    \
+        //     3(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(1).unwrap();
+        ahs.insert(2).unwrap();
+        ahs.insert(3).unwrap();
+
+        assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.root, Some(1));
+        assert_eq!(ahs.buf[1].val, 2);
+        assert_eq!(ahs.buf[1].left, Some(0));
+        assert_eq!(ahs.buf[1].right, Some(2));
+        assert_eq!(ahs.buf[1].parent, None);
+        assert_eq!(ahs.buf[1].height, 1);
+        assert_eq!(ahs.buf[0].val, 1);
+        assert_eq!(ahs.buf[0].parent, Some(1));
+        assert_eq!(ahs.buf[0].height, 0);
+        assert_eq!(ahs.buf[2].val, 3);
+        assert_eq!(ahs.buf[2].parent, Some(1));
+        assert_eq!(ahs.buf[2].height, 0);
+
+        // Left-right imbalance: left rotation on left child, then right rotation on root.
+        //   3(0)                  2(2)
+        //  /          →          /    \
+        // 1(1)                  1(1)   3(0)
+        //  \
+        //   2(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(3).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(2).unwrap();
+
+        assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.root, Some(2));
+        assert_eq!(ahs.buf[2].val, 2);
+        assert_eq!(ahs.buf[2].left, Some(1));
+        assert_eq!(ahs.buf[2].right, Some(0));
+        assert_eq!(ahs.buf[2].parent, None);
+        assert_eq!(ahs.buf[2].height, 1);
+        assert_eq!(ahs.buf[1].val, 1);
+        assert_eq!(ahs.buf[1].parent, Some(2));
+        assert_eq!(ahs.buf[1].height, 0);
+        assert_eq!(ahs.buf[0].val, 3);
+        assert_eq!(ahs.buf[0].parent, Some(2));
+        assert_eq!(ahs.buf[0].height, 0);
+
+        // Right-left imbalance: right rotation on right child, then left rotation on root.
+        // 1(0)                      2(2)
+        //  \           →           /    \
+        //   3(1)                  1(0)   3(1)
+        //  /
+        // 2(2)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(1).unwrap();
+        ahs.insert(3).unwrap();
+        ahs.insert(2).unwrap();
+
+        assert_eq!(ahs.len(), 3);
+        assert_eq!(ahs.root, Some(2));
+        assert_eq!(ahs.buf[2].val, 2);
+        assert_eq!(ahs.buf[2].left, Some(0));
+        assert_eq!(ahs.buf[2].right, Some(1));
+        assert_eq!(ahs.buf[2].parent, None);
+        assert_eq!(ahs.buf[2].height, 1);
+        assert_eq!(ahs.buf[0].val, 1);
+        assert_eq!(ahs.buf[0].parent, Some(2));
+        assert_eq!(ahs.buf[0].height, 0);
+        assert_eq!(ahs.buf[1].val, 3);
+        assert_eq!(ahs.buf[1].parent, Some(2));
+        assert_eq!(ahs.buf[1].height, 0);
+
+        // Deeper imbalance below root:
+        // Insert 8, 4, 12, 2, 5, 10, 14, 1, 3, 9, 15, then 0.
+        // Before inserting 0:
+        //             8(0)
+        //           /      \
+        //        4(1)      12(2)
+        //       /   \      /    \
+        //     2(3)  5(4) 10(5) 14(6)
+        //    /  \         /        \
+        //  1(7) 3(8)    9(9)      15(10)
+        //
+        // After inserting 0, node 4(1) rotates right:
+        //             8(0)
+        //           /      \
+        //        2(3)      12(2)
+        //       /    \     /    \
+        //     1(7)  4(1) 10(5) 14(6)
+        //     /     /  \    /       \
+        //   0(11) 3(8) 5(4) 9(9)   15(10)
+        let a = Arena::new(1024 * 32);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, 512).unwrap();
+
+        ahs.insert(8).unwrap();
+        ahs.insert(4).unwrap();
+        ahs.insert(12).unwrap();
+        ahs.insert(2).unwrap();
+        ahs.insert(5).unwrap();
+        ahs.insert(10).unwrap();
+        ahs.insert(14).unwrap();
+        ahs.insert(1).unwrap();
+        ahs.insert(3).unwrap();
+        ahs.insert(9).unwrap();
+        ahs.insert(15).unwrap();
+        ahs.insert(0).unwrap();
+
+        assert_eq!(ahs.len(), 12);
+        assert_eq!(ahs.root, Some(0));
+        assert_eq!(ahs.buf[0].val, 8);
+        assert_eq!(ahs.buf[0].left, Some(3));
+        assert_eq!(ahs.buf[0].right, Some(2));
+        assert_eq!(ahs.buf[0].parent, None);
+        assert_eq!(ahs.buf[0].height, 3);
+
+        assert_eq!(ahs.buf[3].val, 2);
+        assert_eq!(ahs.buf[3].left, Some(7));
+        assert_eq!(ahs.buf[3].right, Some(1));
+        assert_eq!(ahs.buf[3].parent, Some(0));
+        assert_eq!(ahs.buf[3].height, 2);
+
+        assert_eq!(ahs.buf[7].val, 1);
+        assert_eq!(ahs.buf[7].left, Some(11));
+        assert_eq!(ahs.buf[7].parent, Some(3));
+        assert_eq!(ahs.buf[7].height, 1);
+
+        assert_eq!(ahs.buf[11].val, 0);
+        assert_eq!(ahs.buf[11].parent, Some(7));
+        assert_eq!(ahs.buf[11].height, 0);
+
+        assert_eq!(ahs.buf[1].val, 4);
+        assert_eq!(ahs.buf[1].left, Some(8));
+        assert_eq!(ahs.buf[1].right, Some(4));
+        assert_eq!(ahs.buf[1].parent, Some(3));
+        assert_eq!(ahs.buf[1].height, 1);
+
+        assert_eq!(ahs.buf[8].val, 3);
+        assert_eq!(ahs.buf[8].parent, Some(1));
+        assert_eq!(ahs.buf[8].height, 0);
+
+        assert_eq!(ahs.buf[4].val, 5);
+        assert_eq!(ahs.buf[4].parent, Some(1));
+        assert_eq!(ahs.buf[4].height, 0);
+
+        assert_eq!(ahs.buf[2].val, 12);
+        assert_eq!(ahs.buf[2].left, Some(5));
+        assert_eq!(ahs.buf[2].right, Some(6));
+        assert_eq!(ahs.buf[2].parent, Some(0));
+        assert_eq!(ahs.buf[2].height, 2);
+
+        assert_eq!(ahs.buf[5].val, 10);
+        assert_eq!(ahs.buf[5].left, Some(9));
+        assert_eq!(ahs.buf[5].parent, Some(2));
+        assert_eq!(ahs.buf[5].height, 1);
+
+        assert_eq!(ahs.buf[9].val, 9);
+        assert_eq!(ahs.buf[9].parent, Some(5));
+        assert_eq!(ahs.buf[9].height, 0);
+
+        assert_eq!(ahs.buf[6].val, 14);
+        assert_eq!(ahs.buf[6].right, Some(10));
+        assert_eq!(ahs.buf[6].parent, Some(2));
+        assert_eq!(ahs.buf[6].height, 1);
+
+        assert_eq!(ahs.buf[10].val, 15);
+        assert_eq!(ahs.buf[10].parent, Some(6));
+        assert_eq!(ahs.buf[10].height, 0);
+
+        // Buffer cannot grow:
+        //  1(0)      insert(3) → Err(ArenaErr::Realloc)
+        //    \
+        //     2(1)
+        let cap = 2;
+        let a = Arena::new(std::mem::size_of::<Node<i32>>() * cap);
+        let mut ahs: AAvlTreeSet<i32> = AAvlTreeSet::with_capacity(&a, cap).unwrap();
+
+        ahs.insert(1).unwrap();
+        ahs.insert(2).unwrap();
+
+        assert_eq!(ahs.insert(3), Err(ArenaErr::Realloc));
+        assert_eq!(ahs.len(), 2);
     }
 
     #[test]
