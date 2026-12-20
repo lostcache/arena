@@ -77,15 +77,15 @@ where
         }
     }
 
-    fn update_height(&mut self, node_idx: usize) {
+    fn update_height(buf: &mut [Node<T>], node_idx: usize) {
         let (mut lh, mut rh) = (-1, -1);
-        if let Some(left) = self.buf[node_idx].left {
-            lh = self.buf[left].height;
+        if let Some(left) = buf[node_idx].left {
+            lh = buf[left].height;
         }
-        if let Some(right) = self.buf[node_idx].right {
-            rh = self.buf[right].height;
+        if let Some(right) = buf[node_idx].right {
+            rh = buf[right].height;
         }
-        self.buf[node_idx].height = 1 + lh.max(rh);
+        buf[node_idx].height = 1 + lh.max(rh);
     }
 
     fn height_diff(&self, node_idx: Option<usize>) -> i32 {
@@ -118,8 +118,8 @@ where
         self.buf[node_left_child_idx].right = Some(node_idx);
         self.buf[node_idx].left = node_left_child_right_child_idx;
 
-        self.update_height(node_idx);
-        self.update_height(node_left_child_idx);
+        Self::update_height(self.buf.as_mut_slice(), node_idx);
+        Self::update_height(self.buf.as_mut_slice(), node_left_child_idx);
 
         // update the root's left child's right child's parent if exists
         if let Some(node_left_child_right_child_idx) = node_left_child_right_child_idx {
@@ -144,8 +144,8 @@ where
         self.buf[node_right_child_idx].left = Some(node_idx);
         self.buf[node_idx].right = node_right_child_left_child_idx;
 
-        self.update_height(node_idx);
-        self.update_height(node_right_child_idx);
+        Self::update_height(self.buf.as_mut_slice(), node_idx);
+        Self::update_height(self.buf.as_mut_slice(), node_right_child_idx);
 
         // update root's right child's left child's parent if exists
         if let Some(node_right_child_left_child_idx) = node_right_child_left_child_idx {
@@ -159,7 +159,7 @@ where
     fn rebalance(&mut self, node_idx: Option<usize>) -> Option<usize> {
         node_idx?;
         let node_idx = node_idx.unwrap();
-        self.update_height(node_idx);
+        Self::update_height(self.buf.as_mut_slice(), node_idx);
 
         let height_diff = self.height_diff(Some(node_idx));
 
@@ -334,17 +334,17 @@ mod test {
         assert_eq!(ahs.buf[4].parent, Some(1));
         assert_eq!(ahs.buf[5].parent, Some(2));
 
-        ahs.update_height(3);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 3);
         assert_eq!(ahs.buf[3].height, 0);
-        ahs.update_height(4);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 4);
         assert_eq!(ahs.buf[4].height, 0);
-        ahs.update_height(1);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 1);
         assert_eq!(ahs.buf[1].height, 1);
-        ahs.update_height(5);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 5);
         assert_eq!(ahs.buf[5].height, 0);
-        ahs.update_height(2);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 2);
         assert_eq!(ahs.buf[2].height, 1);
-        ahs.update_height(0);
+        AAvlTreeSet::update_height(ahs.buf.as_mut_slice(), 0);
         assert_eq!(ahs.buf[0].height, 2);
     }
 
