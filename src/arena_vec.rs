@@ -115,6 +115,21 @@ impl<'a, T> Avec<'a, T> {
     pub fn as_mut_slice(&mut self) -> &mut [T] {
         unsafe { slice::from_raw_parts_mut(self.buf, self.len) }
     }
+
+    pub fn front(&self) -> Option<&T> {
+        if self.is_empty() {
+            return None;
+        }
+        Some(&self.as_slice()[0])
+    }
+
+    pub fn back(&self) -> Option<&T> {
+        if self.is_empty() {
+            return None;
+        }
+        let slice = self.as_slice();
+        Some(&slice[slice.len() - 1])
+    }
 }
 
 impl<'a, T> Avec<'a, T>
@@ -382,5 +397,31 @@ mod tests {
         for i in 0..v.cap() {
             assert_eq!(v[i], 3);
         }
+    }
+
+    #[test]
+    fn front() {
+        let a = Arena::new(1024);
+        let mut v: Avec<i32> = Avec::with_capacity(&a, 4).unwrap();
+        assert_eq!(v.front(), None);
+
+        v.push(1).unwrap();
+        assert_eq!(v.front(), Some(&1));
+
+        v.push(2).unwrap();
+        assert_eq!(v.front(), Some(&1));
+    }
+
+    #[test]
+    fn back() {
+        let a = Arena::new(1024);
+        let mut v: Avec<i32> = Avec::with_capacity(&a, 4).unwrap();
+        assert_eq!(v.back(), None);
+
+        v.push(1).unwrap();
+        assert_eq!(v.back(), Some(&1));
+
+        v.push(2).unwrap();
+        assert_eq!(v.back(), Some(&2));
     }
 }
