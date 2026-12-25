@@ -3,3 +3,4 @@ mod arena;
 mod arena_avltreeset;
 mod arena_hashset;
 mod arena_vec;
+mod arena_btreeset;
